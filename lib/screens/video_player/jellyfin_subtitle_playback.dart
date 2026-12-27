@@ -34,6 +34,7 @@ class JellyfinSubtitlePlayback {
     required this.player,
     required this.currentSession,
     required this.activeClient,
+    required this.pageActive,
     required this.transitionGate,
     required this.onCatalogChanged,
     required this.onSelected,
@@ -43,6 +44,7 @@ class JellyfinSubtitlePlayback {
   final Player player;
   final PlaybackSession? Function() currentSession;
   final JellyfinClient? Function() activeClient;
+  final bool Function() pageActive;
   final PlaybackTransitionGate transitionGate;
   final void Function(PlaybackSession) onCatalogChanged;
   final Future<void> Function(SubtitleTrack, {int? sourceStreamId}) onSelected;
@@ -66,12 +68,16 @@ class JellyfinSubtitlePlayback {
         identical(activeClient(), client);
   }
 
+  // Leaving the sheet cancels work until the first native command. Once
+  // ExoPlayer starts preparing, the playback session owns restoration.
+  bool get _canStart => _current && pageActive();
+
   Future<void> refresh() async {
     await _refreshCatalog();
   }
 
   Future<ExternalSubtitleCatalog?> _refreshCatalog() async {
-    if (!_current) return null;
+    if (!_canStart) return null;
     final client = session.reportingClient! as JellyfinClient;
     final active = currentSession()!;
     final catalog = await client.fetchExternalSubtitleCatalog(
@@ -82,7 +88,7 @@ class JellyfinSubtitlePlayback {
           if (track.isExternalFile) track.id,
       },
     );
-    if (!_current) return null;
+    if (!_canStart) return null;
     if (catalog == null) throw StateError('Subtitle catalog unavailable');
     onCatalogChanged(currentSession()!.withExternalSubtitles(catalog));
     return catalog;
@@ -94,7 +100,7 @@ class JellyfinSubtitlePlayback {
     String mediaSourceId,
     int streamIndex,
   ) async {
-    if (!_current ||
+    if (!_canStart ||
         session.metadata.serverId != serverId ||
         session.metadata.id != itemId ||
         session.mediaSourceId != mediaSourceId) {
@@ -102,7 +108,7 @@ class JellyfinSubtitlePlayback {
     }
     try {
       final catalog = await _refreshCatalog();
-      if (catalog == null || !_current) return SubtitleDownloadApplyOutcome.superseded;
+      if (catalog == null || !_canStart) return SubtitleDownloadApplyOutcome.superseded;
       final active = currentSession()!;
       final sidecar = catalog.sidecars.where((row) => row.sourceStreamId == streamIndex).singleOrNull;
       final uri = sidecar?.track.uri;

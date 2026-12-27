@@ -53,10 +53,13 @@ extension _VideoPlayerReloadMethods on VideoPlayerScreenState {
     required OverlaySheetController overlay,
   }) {
     final page = overlay.activePage;
+    final profile = mounted ? context.read<ActiveProfileProvider?>() : null;
+    final identity = profile?.committedIdentityGeneration;
     return JellyfinSubtitlePlayback(
       session: session,
       player: currentPlayer,
       currentSession: () => _playbackSession,
+      pageActive: () => page != null && identical(page, overlay.activePage),
       transitionGate: _transitionGate,
       activeClient: () {
         if (!mounted ||
@@ -67,8 +70,8 @@ extension _VideoPlayerReloadMethods on VideoPlayerScreenState {
             _hasFatalPlaybackError ||
             _isOfflinePlayback ||
             widget.isLive ||
-            page == null ||
-            !identical(page, overlay.activePage) ||
+            !identical(profile, context.read<ActiveProfileProvider?>()) ||
+            profile?.committedIdentityGeneration != identity ||
             _currentMetadata.globalKey != session.metadata.globalKey) {
           return null;
         }

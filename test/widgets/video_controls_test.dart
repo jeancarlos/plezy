@@ -103,6 +103,7 @@ void main() {
     late Completer<void> release;
     late List<Uri> playbackInfo;
     var currentAttempt = true;
+    var menuOpen = true;
     var online = true;
 
     PlaybackSession session({String episode = 'episode', String source = 'a', bool transcode = false}) {
@@ -140,6 +141,7 @@ void main() {
       session: active,
       player: engine ?? player,
       currentSession: () => active,
+      pageActive: () => menuOpen,
       activeClient: () => online && currentAttempt ? client : null,
       transitionGate: PlaybackTransitionGate(),
       onCatalogChanged: (session) => active = session,
@@ -152,7 +154,7 @@ void main() {
       addTearDown(db.close);
       requested = Completer<void>();
       release = Completer<void>();
-      online = currentAttempt = true;
+      menuOpen = online = currentAttempt = true;
       streams = [
         for (final i in [5, 7])
           {
@@ -203,6 +205,7 @@ void main() {
       'differentSourceSameItemIsIgnored',
       'sameItemNewSession',
       'pendingAttempt',
+      'closed before preparation',
       'logout',
     ]) {
       test(reason, () async {
@@ -215,6 +218,8 @@ void main() {
             active = session(source: 'b');
           case 'sameItemNewSession':
             active = session();
+          case 'closed before preparation':
+            menuOpen = false;
           case 'pendingAttempt':
             currentAttempt = false;
           case 'logout':
@@ -321,7 +326,17 @@ void main() {
       expect(switches, isEmpty);
     });
 
-    for (final mode in ['direct', 'transcode', 'superseded', 'aid echo', 'sid echo', 'reordered']) {
+    for (final mode in [
+      'direct',
+      'transcode',
+      'superseded',
+      'aid echo',
+      'sid echo',
+      'reordered',
+      'closed preparing',
+      'closed fallback',
+      'closed logout',
+    ]) {
       test('Android verifies the selected external URI after preparing again ($mode)', () async {
         resetSharedPreferencesForTest();
         SettingsService.resetForTesting();
@@ -369,7 +384,15 @@ void main() {
                     : loadedUri == uri;
                 commands.add('add:${valid && args['select'] == true}');
                 if (mode == 'superseded') active = session();
-                publish(wrongAudio: true);
+                if (mode.startsWith('closed')) {
+                  menuOpen = false;
+                  if (mode == 'closed logout') online = false;
+                }
+                if (mode == 'closed logout' || mode == 'superseded') {
+                  publish(wrongAudio: true);
+                } else {
+                  Timer.run(() => publish(wrongAudio: true));
+                }
               case 'selectAudioTrack':
                 final id = (call.arguments as Map)['trackId'];
                 commands.add('audio:$id');
@@ -379,7 +402,7 @@ void main() {
                 final id = (call.arguments as Map)['trackId'];
                 commands.add('subtitle:$id');
                 android.handlePropertyChange('sid', id);
-                if (mode != 'sid echo') {
+                if (mode != 'sid echo' && !(mode == 'closed fallback' && id == 'pt2')) {
                   if (id == 'pt2') {
                     Timer.run(() => publish(confirmed: true, wrongAudio: mode == 'aid echo'));
                   } else {
@@ -418,7 +441,15 @@ void main() {
                 if (mode == 'aid echo') expect(commands, isNot(contains('subtitle:pt2')));
                 return;
               }
-              if (mode == 'superseded') {
+              if (mode == 'closed fallback') {
+                expect(outcome, SubtitleDownloadApplyOutcome.unavailable);
+                expect(commands, ['add:true', 'audio:audio-b', 'subtitle:pt2', 'subtitle:pt1']);
+                expect(android.state.trackListSelection.audio?.id, 'audio-b');
+                expect(android.state.trackListSelection.subtitle?.id, 'pt1');
+                expect(switches, isEmpty);
+                return;
+              }
+              if (mode == 'superseded' || mode == 'closed logout') {
                 expect(outcome, SubtitleDownloadApplyOutcome.superseded);
                 expect(switches, isEmpty);
                 expect(commands, ['add:true']);
