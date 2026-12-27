@@ -2491,6 +2491,54 @@ class Translations$videoControls$en {
 	/// en: 'No subtitles found'
 	String get noSubtitlesFound => 'No subtitles found';
 
+	/// en: 'Searching for subtitles…'
+	String get subtitleSearching => 'Searching for subtitles…';
+
+	/// en: 'Downloading on the server…'
+	String get subtitleDownloading => 'Downloading on the server…';
+
+	/// en: 'Refreshing subtitle tracks…'
+	String get subtitleRefreshing => 'Refreshing subtitle tracks…';
+
+	/// en: 'Still waiting for the server. Check the status again.'
+	String get subtitleStillPending => 'Still waiting for the server. Check the status again.';
+
+	/// en: 'Download unconfirmed. Check your tracks before trying again.'
+	String get subtitleUnconfirmed => 'Download unconfirmed. Check your tracks before trying again.';
+
+	/// en: 'Refresh tracks'
+	String get refreshSubtitleTracks => 'Refresh tracks';
+
+	/// en: 'Subtitle search is unavailable on this server.'
+	String get subtitleSearchUnavailable => 'Subtitle search is unavailable on this server.';
+
+	/// en: 'You do not have permission to manage subtitles.'
+	String get subtitlePermissionDenied => 'You do not have permission to manage subtitles.';
+
+	/// en: 'Sign in to Jellyfin again.'
+	String get subtitleSessionExpired => 'Sign in to Jellyfin again.';
+
+	/// en: 'Selection expired or changed. Search again.'
+	String get subtitleExpired => 'Selection expired or changed. Search again.';
+
+	/// en: 'Check the library mapping and media source on the server.'
+	String get subtitleConflict => 'Check the library mapping and media source on the server.';
+
+	/// en: 'No matching file in the subtitle catalog.'
+	String get subtitleNoMatch => 'No matching file in the subtitle catalog.';
+
+	/// en: 'A subtitle already exists or a safe destination could not be verified.'
+	String get subtitleExists => 'A subtitle already exists or a safe destination could not be verified.';
+
+	/// en: 'Provider limit reached. Try again later.'
+	String get subtitleThrottled => 'Provider limit reached. Try again later.';
+
+	/// en: 'Could not contact the subtitle service. Try again later.'
+	String get subtitleServiceError => 'Could not contact the subtitle service. Try again later.';
+
+	/// en: 'Hearing impaired'
+	String get subtitleHearingImpaired => 'Hearing impaired';
+
 	/// en: 'Subtitle downloaded'
 	String get subtitleDownloaded => 'Subtitle downloaded';
 
@@ -8960,6 +9008,22 @@ extension on Translations {
 			'videoControls.searchSubtitles' => 'Search Subtitles',
 			'videoControls.language' => 'Language',
 			'videoControls.noSubtitlesFound' => 'No subtitles found',
+			'videoControls.subtitleSearching' => 'Searching for subtitles…',
+			'videoControls.subtitleDownloading' => 'Downloading on the server…',
+			'videoControls.subtitleRefreshing' => 'Refreshing subtitle tracks…',
+			'videoControls.subtitleStillPending' => 'Still waiting for the server. Check the status again.',
+			'videoControls.subtitleUnconfirmed' => 'Download unconfirmed. Check your tracks before trying again.',
+			'videoControls.refreshSubtitleTracks' => 'Refresh tracks',
+			'videoControls.subtitleSearchUnavailable' => 'Subtitle search is unavailable on this server.',
+			'videoControls.subtitlePermissionDenied' => 'You do not have permission to manage subtitles.',
+			'videoControls.subtitleSessionExpired' => 'Sign in to Jellyfin again.',
+			'videoControls.subtitleExpired' => 'Selection expired or changed. Search again.',
+			'videoControls.subtitleConflict' => 'Check the library mapping and media source on the server.',
+			'videoControls.subtitleNoMatch' => 'No matching file in the subtitle catalog.',
+			'videoControls.subtitleExists' => 'A subtitle already exists or a safe destination could not be verified.',
+			'videoControls.subtitleThrottled' => 'Provider limit reached. Try again later.',
+			'videoControls.subtitleServiceError' => 'Could not contact the subtitle service. Try again later.',
+			'videoControls.subtitleHearingImpaired' => 'Hearing impaired',
 			'videoControls.subtitleDownloaded' => 'Subtitle downloaded',
 			'videoControls.subtitleDownloadedNotApplied' => 'Subtitle downloaded, but it could not be selected',
 			'videoControls.subtitleDownloadFailed' => 'Failed to download subtitle',
@@ -9132,6 +9196,8 @@ extension on Translations {
 			'profiles.removeConnection' => 'Remove',
 			'profiles.profileRenamed' => 'Profile renamed.',
 			'profiles.borrowAddTo' => ({required Object displayName}) => 'Add to ${displayName}',
+			_ => null,
+		} ?? switch (path) {
 			'profiles.borrowExplain' => 'Borrow another profile\'s connection. PIN-protected profiles require a PIN.',
 			'profiles.borrowEmpty' => 'Nothing to borrow yet.',
 			'profiles.borrowEmptySubtitle' => 'Connect Plex, Jellyfin, or Emby to another profile first.',
@@ -9148,8 +9214,6 @@ extension on Translations {
 			'profiles.profileNameHint' => 'e.g. Guests, Kids, Family Room',
 			'profiles.pinProtectionOptional' => 'PIN protection (optional)',
 			'profiles.pinExplain' => '4-digit PIN required to switch profiles.',
-			_ => null,
-		} ?? switch (path) {
 			'profiles.continueButton' => 'Continue',
 			'profiles.pinsDontMatch' => 'PINs don\'t match',
 			'profiles.tokenIdentityMismatch' => 'The Plex profile token resolved to an unexpected server',
@@ -9646,6 +9710,8 @@ extension on Translations {
 			'liveTv.deleteRuleTitle' => 'Delete recording rule?',
 			'liveTv.deleteRuleMessage' => ({required Object title}) => 'Future episodes of ${title} will not be recorded.',
 			'liveTv.recordingScheduled' => 'Recording scheduled',
+			_ => null,
+		} ?? switch (path) {
 			'liveTv.alreadyScheduled' => 'This program is already scheduled',
 			'liveTv.dvrAdminRequired' => 'DVR settings require an admin account',
 			'liveTv.recordingFailed' => 'Couldn\'t schedule recording',
@@ -9662,8 +9728,6 @@ extension on Translations {
 			'liveTv.guideReloadRequested' => 'Guide refresh requested',
 			'liveTv.guideReloadFailed' => 'Couldn\'t refresh the guide',
 			'liveTv.rulesProcessRequested' => 'Rule re-evaluation requested',
-			_ => null,
-		} ?? switch (path) {
 			'liveTv.rulesProcessFailed' => 'Couldn\'t re-evaluate recording rules',
 			'liveTv.recordShow' => 'Record show',
 			'liveTv.recordSettings.startEarly' => 'Start early (seconds)',
@@ -10160,6 +10224,8 @@ extension on Translations {
 			'performanceOverlay.hwFormat' => 'HW Fmt',
 			'performanceOverlay.matrix' => 'Matrix',
 			'performanceOverlay.primaries' => 'Primaries',
+			_ => null,
+		} ?? switch (path) {
 			'performanceOverlay.transfer' => 'Transfer',
 			'performanceOverlay.renderFps' => 'Render FPS',
 			'performanceOverlay.displayFps' => 'Display FPS',
@@ -10176,8 +10242,6 @@ extension on Translations {
 			'performanceOverlay.cacheLimit' => 'Cache Limit',
 			'performanceOverlay.speed' => 'Speed',
 			'performanceOverlay.player' => 'Player',
-			_ => null,
-		} ?? switch (path) {
 			'performanceOverlay.playMethod' => 'Play Method',
 			'performanceOverlay.memory' => 'Memory',
 			'performanceOverlay.uiFps' => 'UI FPS',

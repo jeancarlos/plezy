@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../../../media/media_item.dart';
+import '../../../media/media_backend.dart';
+import '../../../media/media_kind.dart';
+import '../../../services/jellyfin_client.dart';
 import '../../../media/media_version.dart';
 import '../../../media/media_source_info.dart';
 import '../../../models/transcode_quality_preset.dart';
@@ -11,6 +14,14 @@ import '../../../services/shader_service.dart';
 import '../helpers/track_filter_helper.dart';
 
 enum SubtitleDownloadApplyOutcome { applied, timedOut, busy, superseded, unavailable, failed }
+
+typedef JellyfinSubtitleReady =
+    Future<SubtitleDownloadApplyOutcome> Function(
+      String serverId,
+      String itemId,
+      String mediaSourceId,
+      int streamIndex,
+    );
 
 /// Immutable configuration for track/chapter control widgets.
 class TrackControlsState {
@@ -78,10 +89,12 @@ class TrackControlsState {
   final Future<SubtitleDownloadApplyOutcome> Function({required String serverId, required String ratingKey})?
   onSubtitleDownloaded;
 
-  /// Whether OpenSubtitles search is reachable for this server. The Plex
-  /// server proxies the OpenSubtitles plugin; Jellyfin doesn't expose an
-  /// equivalent. The track sheet hides the "Search subtitles" tile when
-  /// this is false.
+  final JellyfinClient? jellyfinClient;
+  final String? mediaSourceId;
+  final ValueNotifier<bool>? subtitleSession;
+  final JellyfinSubtitleReady? onJellyfinSubtitleReady;
+  final Future<void> Function()? onRefreshSubtitleTracks;
+
   final bool subtitleSearchSupported;
 
   const TrackControlsState({
@@ -138,6 +151,11 @@ class TrackControlsState {
     this.mediaTitle,
     this.onSubtitleDownloaded,
     this.subtitleSearchSupported = true,
+    this.jellyfinClient,
+    this.mediaSourceId,
+    this.subtitleSession,
+    this.onJellyfinSubtitleReady,
+    this.onRefreshSubtitleTracks,
   });
 
   /// Transcoded subtitle choices must be negotiated with the server and
@@ -174,10 +192,21 @@ class TrackControlsState {
             .toList(growable: false)
       : const <MediaSubtitleTrack>[];
 
-  /// External subtitle search needs both a searchable media item and a server
-  /// that can proxy the OpenSubtitles request.
-  bool get canSearchSubtitles =>
-      ratingKey.isNotEmpty && serverId != null && serverId!.isNotEmpty && subtitleSearchSupported;
+  bool get canSearchSubtitles {
+    if (!subtitleSearchSupported || ratingKey.isEmpty || serverId == null || serverId!.isEmpty) return false;
+    if (metadata?.backend != MediaBackend.jellyfin) return metadata?.backend != MediaBackend.emby;
+    final client = jellyfinClient;
+    return !isLive &&
+        (metadata?.kind == MediaKind.movie || metadata?.kind == MediaKind.episode) &&
+        mediaSourceId != null &&
+        mediaSourceId!.trim().isNotEmpty &&
+        subtitleSession?.value != false &&
+        client != null &&
+        client.backend == MediaBackend.jellyfin &&
+        client.serverId == serverId &&
+        !client.isOfflineMode &&
+        !client.bazarrRouteMissing;
+  }
 
   /// Whether the track sheet should expose subtitle controls at all. This is
   /// the single source of truth shared by the toolbar icon and the sheet layout.

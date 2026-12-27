@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,6 +16,7 @@ import 'package:plezy/widgets/video_controls/sheets/subtitle_search_sheet.dart';
 import 'package:provider/provider.dart';
 
 import '../test_helpers/backend_client_fixtures.dart';
+import '../test_helpers/http_fixtures.dart';
 import '../test_helpers/multi_server_fixtures.dart';
 import '../test_helpers/theme.dart';
 
@@ -34,6 +37,312 @@ void main() {
 
     test('falls back to English when saved and system languages are invalid', () {
       expect(resolveSubtitleSearchLanguageCode(savedLanguageCode: 'zz', systemLocale: const Locale('xx')), 'en');
+    });
+  });
+
+  group('Jellyfin search', () {
+    setUp(() => LocaleSettings.setLocaleSync(AppLocale.en));
+
+    testWidgets('lateSearchDoesNotReplaceNewLanguage', (tester) async {
+      final old = Completer<http.Response>();
+      String? activeLanguage;
+      await _pumpJellyfin(tester, (request) async {
+        activeLanguage = request.url.queryParameters['language'];
+        return activeLanguage == 'pt-PT' ? old.future : _results;
+      });
+      await tester.tap(find.text('Português (Brasil)').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Português (Portugal)'));
+      await tester.pump();
+      expect(activeLanguage, 'pt-PT');
+      await tester.tap(find.text('Português (Portugal)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Português (Brasil)'));
+      await tester.pumpAndSettle();
+      old.complete(jsonResponse({'state': 'results', 'candidates': []}));
+      await tester.pumpAndSettle();
+      expect(activeLanguage, 'pt-BR');
+      expect(find.textContaining('WEB-DL'), findsOneWidget);
+      expect(find.textContaining('Provider'), findsOneWidget);
+      expect(find.textContaining('SRT'), findsOneWidget);
+      expect(find.text('96%'), findsOneWidget);
+      expect(find.textContaining('Forced'), findsOneWidget);
+      expect(find.textContaining('Hearing impaired'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.textContaining('WEB-DL')).dy,
+        lessThan(tester.getTopLeft(find.textContaining('Lower')).dy),
+      );
+    });
+
+    testWidgets('a slow search polls serially and allows another GET after a network error', (tester) async {
+      final firstStatus = Completer<http.Response>();
+      final paths = <String>[];
+      await _pumpJellyfin(tester, (request) async {
+        paths.add(request.url.path);
+        if (paths.length == 1) return jsonResponse({'state': 'searching', 'operationId': 'op'}, status: 202);
+        if (paths.length == 2) return firstStatus.future;
+        return jsonResponse({'state': 'results', 'candidates': []});
+      });
+      expect(find.text(t.videoControls.subtitleSearching), findsOneWidget);
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump(const Duration(seconds: 6));
+      expect(paths, ['/Bazarr/Search/1', '/Bazarr/Status/op']);
+      firstStatus.complete(http.Response('', 502));
+      await tester.pumpAndSettle();
+      expect(find.text(t.videoControls.subtitleServiceError), findsOneWidget);
+      await tester.tap(find.text(t.common.refresh));
+      await tester.pumpAndSettle();
+      expect(paths, ['/Bazarr/Search/1', '/Bazarr/Status/op', '/Bazarr/Status/op']);
+      expect(find.text(t.videoControls.noSubtitlesFound), findsOneWidget);
+    });
+
+    testWidgets('changing the playback session closes the sheet and ignores pending status', (tester) async {
+      final session = ValueNotifier(true);
+      addTearDown(session.dispose);
+      final pending = Completer<http.Response>();
+      var applied = false;
+      var polls = 0;
+      await _pumpJellyfin(
+        tester,
+        (request) async {
+          if (request.method == 'POST') return _pending;
+          if (!request.url.path.endsWith('Status/operation')) return _results;
+          polls++;
+          return pending.future;
+        },
+        session: session,
+        ready: (_, _, _, _) async {
+          applied = true;
+          return SubtitleDownloadApplyOutcome.applied;
+        },
+      );
+      await tester.tap(find.textContaining('WEB-DL'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+      session.value = false;
+      pending.complete(jsonResponse({'state': 'ready', 'mediaSourceId': 'source-a', 'streamIndex': 7}));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 10));
+      expect(find.byType(SubtitleSearchSheet), findsNothing);
+      expect(applied, isFalse);
+      expect(polls, 1);
+    });
+
+    testWidgets('a mismatched source never activates a track', (tester) async {
+      var applied = false;
+      await _pumpJellyfin(
+        tester,
+        (request) async {
+          if (request.method == 'POST') return _pending;
+          if (request.url.path.endsWith('Status/operation')) {
+            return jsonResponse({'state': 'ready', 'mediaSourceId': 'other', 'streamIndex': 7});
+          }
+          return _results;
+        },
+        ready: (_, _, _, _) async {
+          applied = true;
+          return SubtitleDownloadApplyOutcome.applied;
+        },
+      );
+      await tester.tap(find.textContaining('WEB-DL'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(applied, isFalse);
+      expect(find.text(t.videoControls.subtitleDownloaded), findsNothing);
+    });
+
+    testWidgets('losing visibility with results open blocks the download', (tester) async {
+      final methods = <String>[];
+      final provider = await _pumpJellyfin(tester, (request) async {
+        methods.add(request.method);
+        return request.method == 'POST' ? http.Response('', 403) : _results;
+      });
+      provider.setVisibleServerIds({});
+      await tester.tap(find.textContaining('WEB-DL'));
+      await tester.pumpAndSettle();
+      expect(methods, ['GET']);
+      expect(find.byType(SubtitleSearchSheet), findsNothing);
+    });
+
+    testWidgets('going offline before a status check stops polling', (tester) async {
+      final paths = <String>[];
+      final provider = await _pumpJellyfin(tester, (request) async {
+        paths.add(request.url.path);
+        if (request.method == 'POST') return _pending;
+        return request.url.path.contains('Status') ? http.Response('', 403) : _results;
+      });
+      await tester.tap(find.textContaining('WEB-DL'));
+      await tester.pump();
+      provider.serverManager.debugMarkAccessDeniedForTesting(ServerId('srv-1'));
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(paths, ['/Bazarr/Search/1', '/Bazarr/Download']);
+      expect(find.byType(SubtitleSearchSheet), findsNothing);
+    });
+
+    testWidgets('a status reply after losing visibility cannot activate a track', (tester) async {
+      final status = Completer<http.Response>();
+      var applied = false;
+      final provider = await _pumpJellyfin(
+        tester,
+        (request) async {
+          if (request.method == 'POST') return _pending;
+          return request.url.path.contains('Status') ? status.future : _results;
+        },
+        ready: (_, _, _, _) async {
+          applied = true;
+          return SubtitleDownloadApplyOutcome.applied;
+        },
+      );
+      await tester.tap(find.textContaining('WEB-DL'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+      provider.setVisibleServerIds({});
+      status.complete(jsonResponse({'state': 'ready', 'mediaSourceId': 'source-a', 'streamIndex': 7}));
+      await tester.pumpAndSettle();
+      expect(applied, isFalse);
+      expect(find.byType(SubtitleSearchSheet), findsNothing);
+    });
+
+    for (final close in ['header', 'barrier']) {
+      testWidgets('ready during the $close close animation cannot activate a track', (tester) async {
+        final status = Completer<http.Response>();
+        var applied = false;
+        await _pumpJellyfin(
+          tester,
+          (request) async {
+            if (request.method == 'POST') return _pending;
+            return request.url.path.contains('Status') ? status.future : _results;
+          },
+          ready: (_, _, _, _) async {
+            applied = true;
+            return SubtitleDownloadApplyOutcome.applied;
+          },
+        );
+        await tester.tap(find.textContaining('WEB-DL'));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 2));
+        if (close == 'header') {
+          await tester.tap(find.byTooltip(t.common.close));
+        } else {
+          await tester.tapAt(const Offset(8, 8));
+        }
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(find.byType(SubtitleSearchSheet), findsOneWidget);
+        status.complete(jsonResponse({'state': 'ready', 'mediaSourceId': 'source-a', 'streamIndex': 7}));
+        await tester.pumpAndSettle();
+        expect(applied, isFalse);
+        expect(find.byType(SubtitleSearchSheet), findsNothing);
+      });
+    }
+
+    testWidgets('doubleSelectDownloadsOnce', (tester) async {
+      var downloadCalls = 0;
+      var statusCalls = 0;
+      final applied = <Object>[];
+      await _pumpJellyfin(
+        tester,
+        (request) async {
+          if (request.method == 'POST') {
+            downloadCalls++;
+            return _pending;
+          }
+          if (request.url.path.endsWith('Status/operation')) {
+            statusCalls++;
+            return statusCalls == 1
+                ? jsonResponse({'state': 'refreshing', 'operationId': 'operation'})
+                : jsonResponse({'state': 'ready', 'mediaSourceId': 'source-a', 'streamIndex': 7});
+          }
+          return _results;
+        },
+        ready: (server, item, source, index) async {
+          applied.addAll([server, item, source, index]);
+          return SubtitleDownloadApplyOutcome.applied;
+        },
+      );
+      await tester.tap(find.textContaining('WEB-DL'));
+      await tester.tap(find.textContaining('WEB-DL'));
+      await tester.pump();
+      expect(downloadCalls, 1);
+      expect(find.text(t.videoControls.subtitleDownloading), findsOneWidget);
+      await tester.pump(const Duration(seconds: 2));
+      expect(statusCalls, 1);
+      expect(find.text(t.videoControls.subtitleRefreshing), findsOneWidget);
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(applied, ['srv-1', '1', 'source-a', 7]);
+      expect(downloadCalls, 1);
+    });
+
+    testWidgets('stops after a minute and refreshes only the existing operation', (tester) async {
+      final requests = <String>[];
+      await _pumpJellyfin(tester, (request) async {
+        requests.add(request.url.path);
+        if (request.method == 'POST') return _pending;
+        if (request.url.path.endsWith('Status/operation')) {
+          return jsonResponse({'state': 'pending', 'operationId': 'operation'});
+        }
+        return _results;
+      });
+      await tester.tap(find.textContaining('WEB-DL'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 60));
+      await tester.pumpAndSettle();
+      final count = requests.length;
+      await tester.pump(const Duration(minutes: 1));
+      expect(requests, hasLength(count));
+      await tester.tap(find.text(t.common.refresh));
+      await tester.pump();
+      expect(requests, hasLength(count + 1));
+      expect(requests.last, '/Bazarr/Status/operation');
+      await tester.pump(const Duration(seconds: 10));
+      expect(requests, hasLength(count + 1));
+      expect(requests.where((path) => path.endsWith('Download')), hasLength(1));
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('saved and ready without an apply callback keep manual selection', (tester) async {
+      var refreshed = 0;
+      for (final result in [
+        {'state': 'saved', 'code': 'track_ambiguous'},
+        {'state': 'ready', 'mediaSourceId': 'source-a', 'streamIndex': 3},
+      ]) {
+        await _pumpJellyfin(
+          tester,
+          (request) async {
+            if (request.method == 'POST') return _pending;
+            return request.url.path.endsWith('Status/operation') ? jsonResponse(result) : _results;
+          },
+          refresh: () async {
+            refreshed++;
+          },
+        );
+        await tester.tap(find.textContaining('WEB-DL'));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 2));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(t.videoControls.refreshSubtitleTracks));
+        await tester.pumpAndSettle();
+        await tester.pumpWidget(const SizedBox());
+      }
+      expect(refreshed, 2);
+    });
+
+    testWidgets('lost POST acknowledgement is never retried', (tester) async {
+      var posts = 0;
+      await _pumpJellyfin(tester, (request) async {
+        if (request.method != 'POST') return _results;
+        posts++;
+        return http.Response('', 502);
+      });
+      await tester.tap(find.textContaining('WEB-DL'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(minutes: 1));
+      expect(find.text(t.videoControls.subtitleUnconfirmed), findsOneWidget);
+      expect(find.textContaining('WEB-DL'), findsNothing);
+      expect(posts, 1);
     });
   });
 
@@ -163,4 +472,67 @@ Future<void> _pumpSearchSheet(
   );
   await tester.tap(find.text('Open'));
   await tester.pumpAndSettle();
+}
+
+http.Response get _results => jsonResponse({
+  'state': 'results',
+  'candidates': [
+    {'candidateId': 'b', 'language': 'pt-BR', 'release': 'Lower', 'score': 40},
+    {
+      'candidateId': 'a',
+      'language': 'pt-BR',
+      'release': 'WEB-DL',
+      'provider': 'Provider',
+      'format': 'srt',
+      'score': 96,
+      'forced': true,
+      'hearingImpaired': true,
+    },
+  ],
+});
+
+http.Response get _pending => jsonResponse({'state': 'pending', 'operationId': 'operation'}, status: 202);
+
+Future<MultiServerProvider> _pumpJellyfin(
+  WidgetTester tester,
+  Future<http.Response> Function(http.Request) handler, {
+  JellyfinSubtitleReady? ready,
+  ValueNotifier<bool>? session,
+  Future<void> Function()? refresh,
+}) async {
+  final client = testJellyfinClient(handler: handler);
+  final provider = testMultiServer(clients: [client]).provider;
+  await tester.pumpWidget(
+    ChangeNotifierProvider<MultiServerProvider>.value(
+      value: provider,
+      child: MaterialApp(
+        theme: ThemeData(extensions: const [testMonoTokens]),
+        home: Scaffold(
+          body: OverlaySheetHost(
+            child: Builder(
+              builder: (context) => ElevatedButton(
+                onPressed: () => OverlaySheetController.of(context).show<void>(
+                  builder: (_) => SubtitleSearchSheet(
+                    ratingKey: '1',
+                    serverId: 'srv-1',
+                    mediaSourceId: 'source-a',
+                    jellyfinClient: client,
+                    onJellyfinSubtitleReady: ready,
+                    subtitleSession: session,
+                    onRefreshSubtitleTracks: refresh,
+                  ),
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.tap(find.text('Open'));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 350));
+  await tester.pump();
+  return provider;
 }

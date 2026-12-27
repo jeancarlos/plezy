@@ -1002,9 +1002,25 @@ class Translations$videoControls$pt extends Translations$videoControls$en {
 	@override String get queue => 'Fila';
 	@override String get noQueueItems => 'Nenhum item na fila';
 	@override String get noAudioDevicesAvailable => 'Nenhum dispositivo de áudio disponível';
-	@override String get searchSubtitles => 'Pesquisar legendas';
+	@override String get searchSubtitles => 'Buscar legendas';
 	@override String get language => 'Idioma';
 	@override String get noSubtitlesFound => 'Nenhuma legenda encontrada';
+	@override String get subtitleSearching => 'Buscando legendas…';
+	@override String get subtitleDownloading => 'Baixando no servidor…';
+	@override String get subtitleRefreshing => 'Atualizando faixas de legenda…';
+	@override String get subtitleStillPending => 'Aguardando o servidor. Consulte o andamento novamente.';
+	@override String get subtitleUnconfirmed => 'Download sem confirmação. Confira as faixas antes de tentar de novo.';
+	@override String get refreshSubtitleTracks => 'Atualizar faixas';
+	@override String get subtitleSearchUnavailable => 'Busca de legendas indisponível neste servidor.';
+	@override String get subtitlePermissionDenied => 'Você não tem permissão para gerenciar legendas.';
+	@override String get subtitleSessionExpired => 'Entre no Jellyfin novamente.';
+	@override String get subtitleExpired => 'A seleção expirou ou mudou. Faça uma nova busca.';
+	@override String get subtitleConflict => 'Verifique o vínculo da biblioteca e a fonte de mídia no servidor.';
+	@override String get subtitleNoMatch => 'Arquivo sem correspondência no catálogo de legendas.';
+	@override String get subtitleExists => 'Já existe uma legenda ou não foi possível confirmar um destino seguro.';
+	@override String get subtitleThrottled => 'Limite do provedor atingido. Tente mais tarde.';
+	@override String get subtitleServiceError => 'Falha ao consultar o serviço de legendas. Tente mais tarde.';
+	@override String get subtitleHearingImpaired => 'Acessibilidade auditiva';
 	@override String get subtitleDownloaded => 'Legenda baixada';
 	@override String get subtitleDownloadedNotApplied => 'A legenda foi baixada, mas não foi possível selecioná-la';
 	@override String get subtitleDownloadFailed => 'Falha ao baixar legenda';
@@ -4230,9 +4246,25 @@ extension on TranslationsPt {
 			'videoControls.queue' => 'Fila',
 			'videoControls.noQueueItems' => 'Nenhum item na fila',
 			'videoControls.noAudioDevicesAvailable' => 'Nenhum dispositivo de áudio disponível',
-			'videoControls.searchSubtitles' => 'Pesquisar legendas',
+			'videoControls.searchSubtitles' => 'Buscar legendas',
 			'videoControls.language' => 'Idioma',
 			'videoControls.noSubtitlesFound' => 'Nenhuma legenda encontrada',
+			'videoControls.subtitleSearching' => 'Buscando legendas…',
+			'videoControls.subtitleDownloading' => 'Baixando no servidor…',
+			'videoControls.subtitleRefreshing' => 'Atualizando faixas de legenda…',
+			'videoControls.subtitleStillPending' => 'Aguardando o servidor. Consulte o andamento novamente.',
+			'videoControls.subtitleUnconfirmed' => 'Download sem confirmação. Confira as faixas antes de tentar de novo.',
+			'videoControls.refreshSubtitleTracks' => 'Atualizar faixas',
+			'videoControls.subtitleSearchUnavailable' => 'Busca de legendas indisponível neste servidor.',
+			'videoControls.subtitlePermissionDenied' => 'Você não tem permissão para gerenciar legendas.',
+			'videoControls.subtitleSessionExpired' => 'Entre no Jellyfin novamente.',
+			'videoControls.subtitleExpired' => 'A seleção expirou ou mudou. Faça uma nova busca.',
+			'videoControls.subtitleConflict' => 'Verifique o vínculo da biblioteca e a fonte de mídia no servidor.',
+			'videoControls.subtitleNoMatch' => 'Arquivo sem correspondência no catálogo de legendas.',
+			'videoControls.subtitleExists' => 'Já existe uma legenda ou não foi possível confirmar um destino seguro.',
+			'videoControls.subtitleThrottled' => 'Limite do provedor atingido. Tente mais tarde.',
+			'videoControls.subtitleServiceError' => 'Falha ao consultar o serviço de legendas. Tente mais tarde.',
+			'videoControls.subtitleHearingImpaired' => 'Acessibilidade auditiva',
 			'videoControls.subtitleDownloaded' => 'Legenda baixada',
 			'videoControls.subtitleDownloadedNotApplied' => 'A legenda foi baixada, mas não foi possível selecioná-la',
 			'videoControls.subtitleDownloadFailed' => 'Falha ao baixar legenda',
@@ -4408,6 +4440,8 @@ extension on TranslationsPt {
 			'profiles.borrowEmpty' => 'Nenhuma conexão disponível ainda.',
 			'profiles.borrowEmptySubtitle' => 'Conecte Plex, Jellyfin ou Emby a outro perfil primeiro.',
 			'profiles.borrowLoadFailed' => 'Não foi possível carregar as conexões disponíveis. Tente novamente.',
+			_ => null,
+		} ?? switch (path) {
 			'profiles.borrowFromProfile' => ({required Object displayName}) => 'De ${displayName}',
 			'profiles.borrowConnectionBorrowed' => 'Conexão adicionada ao perfil.',
 			'profiles.borrowFailed' => 'Não foi possível adicionar a conexão.',
@@ -4424,8 +4458,6 @@ extension on TranslationsPt {
 			'profiles.pinsDontMatch' => 'Os PINs não correspondem',
 			'profiles.tokenIdentityMismatch' => 'O token do perfil do Plex foi associado a um servidor inesperado',
 			'connections.sectionTitle' => 'Conexões',
-			_ => null,
-		} ?? switch (path) {
 			'connections.addConnection' => 'Adicionar conexão',
 			'connections.addConnectionSubtitleNoProfile' => 'Entre com Plex ou conecte um servidor Jellyfin ou Emby',
 			'connections.addConnectionSubtitleScoped' => ({required Object displayName}) => 'Adicionar a ${displayName}: Plex, Jellyfin, Emby ou outra conexão de perfil',
@@ -4922,6 +4954,8 @@ extension on TranslationsPt {
 			'liveTv.recordingRuleDeleted' => 'Regra de gravação excluída',
 			'liveTv.processRecordingRules' => 'Reavaliar regras',
 			'liveTv.recordingInProgress' => 'Gravando agora',
+			_ => null,
+		} ?? switch (path) {
 			'liveTv.recordingsCount' => ({required Object count}) => '${count} agendadas',
 			'liveTv.editRule' => 'Editar regra',
 			'liveTv.editRuleAction' => 'Editar',
@@ -4938,8 +4972,6 @@ extension on TranslationsPt {
 			'liveTv.recordSettings.anyTime' => 'Gravar a qualquer hora',
 			'liveTv.recordSettings.skipInLibrary' => 'Ignorar episódios que já estão na biblioteca',
 			'liveTv.recordSettings.keepUpTo' => 'Episódios a manter',
-			_ => null,
-		} ?? switch (path) {
 			'liveTv.recordSettings.keepUpToHint' => '0 mantém todos os episódios',
 			'liveTv.startingInMinutes' => ({required Object minutes}) => 'Começa em ${minutes} min',
 			'liveTv.dayAtTime' => ({required Object day, required Object time}) => '${day} às ${time}',
@@ -5436,6 +5468,8 @@ extension on TranslationsPt {
 			'performanceOverlay.dvRpuAverage' => 'Média DV RPU',
 			'performanceOverlay.dvSampleAverage' => 'Média amostra DV',
 			'performanceOverlay.maxLuma' => 'Luma máx.',
+			_ => null,
+		} ?? switch (path) {
 			'performanceOverlay.minLuma' => 'Luma mín.',
 			'performanceOverlay.maxCll' => 'MaxCLL',
 			'performanceOverlay.maxFall' => 'MaxFALL',
@@ -5452,8 +5486,6 @@ extension on TranslationsPt {
 			'performanceOverlay.decoderMediatekHw' => 'MediaTek HW',
 			'performanceOverlay.decoderExynosHw' => 'Exynos HW',
 			'performanceOverlay.decoderSoftware' => 'Software',
-			_ => null,
-		} ?? switch (path) {
 			'performanceOverlay.decoderHardware' => 'Hardware',
 			'performanceOverlay.tunnelingActive' => 'Ativo',
 			'performanceOverlay.dvRpuFailed' => ({required Object converted, required Object failures}) => '${converted} (${failures} com falha)',

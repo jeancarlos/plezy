@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../../../media/media_source_info.dart';
+import '../../../focus/input_mode_tracker.dart';
 import '../../../mpv/mpv.dart';
 import '../../../services/playback_subtitle_resolver.dart';
 import '../../../services/track_selection_service.dart';
@@ -493,21 +494,70 @@ class _SubtitleColumn extends StatelessWidget {
 List<Widget> _buildSubtitleSearchFooter(BuildContext context, TrackControlsState state) {
   if (!state.canSearchSubtitles) return const [];
 
-  return [
-    Divider(height: 1, color: Theme.of(context).dividerColor),
-    FocusableListTile(
-      leading: const AppIcon(Symbols.search_rounded),
-      title: Text(t.videoControls.searchSubtitles),
-      onTap: () {
-        OverlaySheetController.of(context).push(
-          builder: (_) => SubtitleSearchSheet(
-            ratingKey: state.ratingKey,
-            serverId: state.serverId!,
-            mediaTitle: state.mediaTitle,
-            onSubtitleDownloaded: state.onSubtitleDownloaded,
-          ),
-        );
-      },
-    ),
-  ];
+  return [_SubtitleSearchButton(state)];
+}
+
+class _SubtitleSearchButton extends StatefulWidget {
+  const _SubtitleSearchButton(this.controls);
+  final TrackControlsState controls;
+
+  @override
+  State<_SubtitleSearchButton> createState() => _SubtitleSearchButtonState();
+}
+
+class _SubtitleSearchButtonState extends State<_SubtitleSearchButton> {
+  final _focus = FocusNode(debugLabel: 'TrackSheet_search');
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  Future<void> _open() async {
+    final state = widget.controls;
+    if (!state.canSearchSubtitles) return;
+    await OverlaySheetController.of(context).push<void>(
+      builder: (_) => SubtitleSearchSheet(
+        ratingKey: state.ratingKey,
+        serverId: state.serverId!,
+        mediaTitle: state.mediaTitle,
+        onSubtitleDownloaded: state.onSubtitleDownloaded,
+        mediaSourceId: state.jellyfinClient == null ? null : state.mediaSourceId,
+        jellyfinClient: state.jellyfinClient,
+        subtitleSession: state.subtitleSession,
+        onJellyfinSubtitleReady: state.onJellyfinSubtitleReady,
+        onRefreshSubtitleTracks: state.onRefreshSubtitleTracks,
+      ),
+    );
+    if (!mounted) return;
+    if (!state.canSearchSubtitles) {
+      // A missing route is cached by this client for the rest of the login.
+      setState(() {});
+    } else if (InputModeTracker.isKeyboardMode(context, listen: false)) {
+      // The host focuses its first row two frames after pop. Restore the entry row last.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _focus.requestFocus();
+        });
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.controls.canSearchSubtitles) return const SizedBox.shrink();
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Divider(height: 1, color: Theme.of(context).dividerColor),
+        FocusableListTile(
+          focusNode: _focus,
+          leading: const AppIcon(Symbols.search_rounded),
+          title: Text(t.videoControls.searchSubtitles),
+          onTap: _open,
+        ),
+      ],
+    );
+  }
 }

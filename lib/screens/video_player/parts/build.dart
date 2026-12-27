@@ -295,6 +295,8 @@ extension _VideoPlayerBuildMethods on VideoPlayerScreenState {
                         serverSupportsTranscoding: _serverSupportsTranscoding,
                         isTranscoding: _isTranscoding,
                         isOfflinePlayback: _isOfflinePlayback,
+                        mediaSourceId: _playbackSession?.mediaSourceId,
+                        playbackIdentity: _playbackSession?.context,
                         sourceAudioTracks: sourceAudioTracks,
                         selectedAudioStreamId: _selectedAudioStreamId,
                         sourceSubtitleTracks: sourceSubtitleTracks,

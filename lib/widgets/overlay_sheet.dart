@@ -57,6 +57,10 @@ class OverlaySheetController {
   /// Whether a sheet is currently showing (including while animating closed).
   bool get isOpen => _state._isOpen;
 
+  /// Fires before the reverse animation, while sheet content is still mounted.
+  /// Replacing an open sheet also retires its entire stack immediately.
+  Listenable get closeStarted => _state._closeStarted;
+
   /// Show a sheet with [builder] content. Returns a Future that completes
   /// when the sheet is closed (with an optional result).
   ///
@@ -300,6 +304,7 @@ class _OverlaySheetHostState extends State<OverlaySheetHost> with SingleTickerPr
   final List<_OverlaySheetEntry> _pageStack = [];
   final _sheetFocusScopeNode = FocusScopeNode(debugLabel: 'OverlaySheetScope');
 
+  final _closeStarted = ValueNotifier(0);
   bool _isOpen = false;
   bool _isClosing = false;
   bool _barrierDismissible = true;
@@ -353,6 +358,7 @@ class _OverlaySheetHostState extends State<OverlaySheetHost> with SingleTickerPr
     // A host torn down mid-sheet (or mid-close animation) never reaches the
     // close completion below — release its slot in the global count here.
     if (_isOpen) OverlaySheetController.openSheetCount.value--;
+    _closeStarted.dispose();
     _sheetFocusScopeNode.dispose();
     _slideCurve.dispose();
     _animationController.dispose();
@@ -372,6 +378,7 @@ class _OverlaySheetHostState extends State<OverlaySheetHost> with SingleTickerPr
     // If already open, close first (instant)
     final wasOpen = _isOpen;
     if (_isOpen) {
+      _closeStarted.value++;
       for (final entry in _pageStack) {
         if (!entry.completer.isCompleted) {
           entry.completer.complete(null);
@@ -447,6 +454,7 @@ class _OverlaySheetHostState extends State<OverlaySheetHost> with SingleTickerPr
   void _close([dynamic result]) {
     if (!_isOpen || _isClosing) return;
     _isClosing = true;
+    _closeStarted.value++;
 
     _animationController.reverse().then((_) {
       if (!mounted) return;

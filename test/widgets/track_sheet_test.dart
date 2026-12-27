@@ -3,17 +3,27 @@ import 'dart:async';
 import 'dart:ui' show Tristate;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:plezy/focus/input_mode_tracker.dart';
+import 'package:plezy/media/media_item.dart';
+import 'package:plezy/media/media_kind.dart';
+import 'package:plezy/providers/multi_server_provider.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:plezy/i18n/strings.g.dart';
 import 'package:plezy/media/media_source_info.dart';
 import 'package:plezy/mpv/mpv.dart';
+import 'package:plezy/services/jellyfin_client.dart';
 import 'package:plezy/services/playback_subtitle_resolver.dart';
 import 'package:plezy/services/playback_initialization_types.dart';
 import 'package:plezy/widgets/overlay_sheet.dart';
 import 'package:plezy/widgets/video_controls/models/track_controls_state.dart';
 import 'package:plezy/widgets/video_controls/sheets/track_sheet.dart';
+import 'package:provider/provider.dart';
 
+import '../test_helpers/backend_client_fixtures.dart';
+import '../test_helpers/multi_server_fixtures.dart';
 import '../test_helpers/theme.dart';
 
 void main() {
@@ -24,6 +34,98 @@ void main() {
   });
 
   group('TrackSheet subtitle controls', () {
+    testWidgets('jellyfinSearchByRemote', (tester) async {
+      await tester.runAsync(() => LocaleSettings.setLocale(AppLocale.pt));
+      addTearDown(() => LocaleSettings.setLocaleSync(AppLocale.en));
+      final requests = <Uri>[];
+      final client = testJellyfinClient(
+        handler: (request) async {
+          requests.add(request.url);
+          if (requests.length == 1) return http.Response('', 403);
+          return http.Response('', 404, headers: {'X-Response-Time-ms': '1'});
+        },
+      );
+      final state = await _openJellyfinTracks(tester, client, testMultiServer(clients: [client]).provider);
+      expect(find.text('Buscar legendas'), findsOneWidget);
+      expect(requests, isEmpty);
+      for (var i = 0; i < 2; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+      }
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'TrackSheet_search');
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(requests.single.path, '/Bazarr/Search/123');
+      expect(requests.single.queryParameters, {'mediaSourceId': 'source-a', 'language': 'pt-BR'});
+      expect(find.text(t.videoControls.subtitlePermissionDenied), findsOneWidget);
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'SubtitleSearch_language');
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(find.text('Português (Portugal)'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'SubtitleSearch_language');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'TrackSheet_search');
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(find.text(t.videoControls.subtitleSearchUnavailable), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Local'), findsOneWidget);
+      expect(find.text('Buscar legendas'), findsNothing);
+      expect(state.canSearchSubtitles, isFalse);
+      expect(requests, hasLength(2));
+    });
+
+    testWidgets('switching profiles before the first search never uses either session', (tester) async {
+      final calls = <String>[];
+      final original = testJellyfinClient(
+        handler: (request) async {
+          calls.add('original');
+          return http.Response('', 403);
+        },
+      );
+      addTearDown(original.close);
+      final replacement = testJellyfinClient(
+        connection: testJellyfinConnection(userId: 'other-profile'),
+        handler: (request) async {
+          calls.add('replacement');
+          return http.Response('', 403);
+        },
+      );
+      final servers = testMultiServer(clients: [original]);
+      await _openJellyfinTracks(tester, original, servers.provider);
+      servers.manager.debugRegisterClientForTesting(replacement);
+      await tester.tap(find.text('Search Subtitles'));
+      await tester.pumpAndSettle();
+      expect(calls, isEmpty);
+      expect(find.byType(TrackSheet), findsNothing);
+    });
+
+    test('only Jellyfin movies and episodes with an active source are eligible', () {
+      final client = testJellyfinClient();
+      addTearDown(client.close);
+      bool eligible(MediaKind kind, {String? source = 'a', bool live = false, bool supported = true}) =>
+          TrackControlsState(
+            ratingKey: '123',
+            serverId: 'srv-1',
+            mediaSourceId: source,
+            metadata: MediaItem.jellyfin(id: '123', serverId: 'srv-1', kind: kind),
+            isLive: live,
+            subtitleSearchSupported: supported,
+            jellyfinClient: client,
+          ).canSearchSubtitles;
+      expect(eligible(MediaKind.movie), isTrue);
+      expect(eligible(MediaKind.episode), isTrue);
+      expect(eligible(MediaKind.clip), isFalse);
+      expect(eligible(MediaKind.movie, source: null), isFalse);
+      expect(eligible(MediaKind.movie, source: ' '), isFalse);
+      expect(eligible(MediaKind.movie, live: true), isFalse);
+      expect(eligible(MediaKind.movie, supported: false), isFalse);
+    });
+
     testWidgets('shows subtitle search when Plex search is available without subtitle tracks', (tester) async {
       final player = _FakeTrackSheetPlayer(
         tracks: const Tracks(
@@ -708,6 +810,53 @@ void main() {
       expect(state.hasSubtitleControls(const Tracks(subtitle: [SubtitleTrack(id: 's1')])), isTrue);
     });
   });
+}
+
+Future<TrackControlsState> _openJellyfinTracks(
+  WidgetTester tester,
+  JellyfinClient client,
+  MultiServerProvider provider,
+) async {
+  final player = _FakeTrackSheetPlayer(
+    tracks: const Tracks(
+      subtitle: [SubtitleTrack(id: 's1', title: 'Local')],
+    ),
+    track: const TrackSelection(subtitle: SubtitleTrack.off),
+  );
+  final state = TrackControlsState(
+    metadata: const MediaItem.jellyfin(id: '123', kind: MediaKind.episode, serverId: 'srv-1'),
+    ratingKey: '123',
+    serverId: 'srv-1',
+    mediaSourceId: 'source-a',
+    jellyfinClient: client,
+  );
+  await tester.pumpWidget(
+    ChangeNotifierProvider<MultiServerProvider>.value(
+      value: provider,
+      child: InputModeTracker(
+        child: MaterialApp(
+          theme: ThemeData(extensions: const [testMonoTokens]),
+          home: OverlaySheetHost(
+            child: Builder(
+              builder: (context) => Scaffold(
+                body: ElevatedButton(
+                  onPressed: () => OverlaySheetController.of(context).show<void>(
+                    builder: (_) => TrackSheet(player: player, trackControlsState: state),
+                  ),
+                  child: const Text('Open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+  await tester.pumpAndSettle();
+  await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+  await tester.pumpAndSettle();
+  return state;
 }
 
 /// The selection tick on the row whose primary label is [label].

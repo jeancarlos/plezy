@@ -19,6 +19,7 @@ import 'package:rate_limiter/rate_limiter.dart';
 import 'package:flutter/services.dart'
     show LogicalKeyboardKey, PhysicalKeyboardKey, KeyEvent, KeyDownEvent, KeyUpEvent, KeyRepeatEvent, HardwareKeyboard;
 import '../../services/fullscreen_state_manager.dart';
+import '../../services/jellyfin_client.dart';
 import '../../services/macos_window_service.dart';
 import '../../services/pip_service.dart';
 import '../../services/playback_initialization_types.dart';
@@ -571,6 +572,10 @@ class PlexVideoControls extends StatefulWidget {
   final bool serverSupportsTranscoding;
   final bool isTranscoding;
   final bool isOfflinePlayback;
+  final String? mediaSourceId;
+  final Object? playbackIdentity;
+  final JellyfinSubtitleReady? onJellyfinSubtitleReady;
+  final Future<void> Function()? onRefreshSubtitleTracks;
   final List<MediaAudioTrack> sourceAudioTracks;
   final int? selectedAudioStreamId;
   final List<MediaSubtitleTrack> sourceSubtitleTracks;
@@ -714,6 +719,10 @@ class PlexVideoControls extends StatefulWidget {
     this.serverSupportsTranscoding = false,
     this.isTranscoding = false,
     this.isOfflinePlayback = false,
+    this.mediaSourceId,
+    this.playbackIdentity,
+    this.onJellyfinSubtitleReady,
+    this.onRefreshSubtitleTracks,
     this.sourceAudioTracks = const [],
     this.selectedAudioStreamId,
     this.sourceSubtitleTracks = const [],
@@ -899,6 +908,9 @@ class _PlexVideoControlsState extends State<PlexVideoControls>
   bool _subtitlesVisible = true;
   bool _confirmedSubtitlesVisible = true;
   int _subtitleVisibilityWriteGeneration = 0;
+
+  // Overlay entries keep the original controls snapshot across in-place replays.
+  var _subtitleSession = ValueNotifier(true);
   // Skip marker button focus node (for TV D-pad navigation)
   late final FocusNode _skipMarkerFocusNode;
   final ValueNotifier<bool> _fallbackHasFirstFrame = ValueNotifier<bool>(true);
@@ -1063,6 +1075,16 @@ class _PlexVideoControlsState extends State<PlexVideoControls>
   @override
   void didUpdateWidget(PlexVideoControls oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.playbackIdentity, widget.playbackIdentity) ||
+        oldWidget.player != widget.player ||
+        oldWidget.metadata.globalKey != widget.metadata.globalKey ||
+        oldWidget.mediaSourceId != widget.mediaSourceId ||
+        oldWidget.isOfflinePlayback != widget.isOfflinePlayback ||
+        oldWidget.isLive != widget.isLive) {
+      _subtitleSession.value = false;
+      _subtitleSession.dispose();
+      _subtitleSession = ValueNotifier(true);
+    }
     if (oldWidget.player != widget.player) {
       ++_subtitleVisibilityWriteGeneration;
       // Otherwise the accumulator keeps listening to the retired player and
@@ -1111,6 +1133,8 @@ class _PlexVideoControlsState extends State<PlexVideoControls>
 
   @override
   void dispose() {
+    _subtitleSession.value = false;
+    _subtitleSession.dispose();
     ++_subtitleVisibilityWriteGeneration;
     _feedbackTimer?.cancel();
     _feedbackHideTimer?.cancel();
