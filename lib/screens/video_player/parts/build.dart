@@ -73,7 +73,7 @@ extension _VideoPlayerBuildMethods on VideoPlayerScreenState {
   }
 
   List<PlaybackSubtitleSidecar> _sourceSubtitleSidecarsForControls() =>
-      _playbackSession?.context.result.subtitleSidecars ?? const <PlaybackSubtitleSidecar>[];
+      _playbackSession?.subtitleSidecars ?? const <PlaybackSubtitleSidecar>[];
 
   List<MediaSubtitleTrack> _sourceSubtitleTracksForControls() {
     if (widget.isLive) {
@@ -280,11 +280,30 @@ extension _VideoPlayerBuildMethods on VideoPlayerScreenState {
                     final sourceSubtitleSidecars = _sourceSubtitleSidecarsForControls();
                     final sourceSubtitleTracks = _sourceSubtitleTracksForControls();
 
+                    final session = _playbackSession;
+                    final attempt = _playbackAttempt;
+                    final currentPlayer = player!;
+                    final overlay = OverlaySheetController.of(context);
+                    // Keep this capture across rebuilds of the controls. A new
+                    // attempt can begin before it commits a replacement session.
+                    JellyfinSubtitlePlayback subtitles() => _bindJellyfinSubtitles(
+                      session: session!,
+                      attempt: attempt!,
+                      currentPlayer: currentPlayer,
+                      overlay: overlay,
+                    );
+                    final canRefresh =
+                        session?.metadata.backend == MediaBackend.jellyfin &&
+                        session?.metadata.globalKey == _currentMetadata.globalKey &&
+                        session?.mediaSourceId == session?.mediaInfo?.mediaSourceId &&
+                        attempt != null &&
+                        !widget.isLive &&
+                        !_isOfflinePlayback;
                     return Video(
-                      player: player!,
+                      player: currentPlayer,
                       hasFirstFrame: _firstFrame.uiReady,
                       controls: (context) => PlexVideoControls(
-                        player: player!,
+                        player: currentPlayer,
                         volumeController: _volumeController!,
                         metadata: _currentMetadata,
                         onNext: onNext,
@@ -295,8 +314,12 @@ extension _VideoPlayerBuildMethods on VideoPlayerScreenState {
                         serverSupportsTranscoding: _serverSupportsTranscoding,
                         isTranscoding: _isTranscoding,
                         isOfflinePlayback: _isOfflinePlayback,
-                        mediaSourceId: _playbackSession?.mediaSourceId,
-                        playbackIdentity: _playbackSession?.context,
+                        mediaSourceId: canRefresh ? session?.mediaSourceId : null,
+                        playbackIdentity: session?.context,
+                        onJellyfinSubtitleReady: canRefresh
+                            ? (server, item, source, index) => subtitles().ready(server, item, source, index)
+                            : null,
+                        onRefreshSubtitleTracks: canRefresh ? () => subtitles().refresh() : null,
                         sourceAudioTracks: sourceAudioTracks,
                         selectedAudioStreamId: _selectedAudioStreamId,
                         sourceSubtitleTracks: sourceSubtitleTracks,

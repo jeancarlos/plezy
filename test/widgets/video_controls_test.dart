@@ -1,6 +1,19 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 
+import 'package:drift/native.dart';
+import 'package:plezy/database/app_database.dart';
+import 'package:plezy/media/media_backend.dart';
+import 'package:plezy/media/media_kind.dart';
+import 'package:plezy/models/transcode_quality_preset.dart';
+import 'package:plezy/screens/video_player/jellyfin_subtitle_playback.dart';
+import 'package:plezy/screens/video_player/playback_transition_gate.dart';
+import 'package:plezy/services/jellyfin_api_cache.dart';
+import 'package:plezy/services/jellyfin_client.dart';
+import 'package:plezy/services/playback_context.dart';
+import 'package:plezy/services/playback_initialization_types.dart';
+import 'package:plezy/services/playback_session.dart';
+import 'package:plezy/mpv/player/platform/player_android.dart';
 import 'package:flutter/gestures.dart' show kLongPressTimeout;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -35,13 +48,318 @@ import 'package:plezy/widgets/app_bar_back_button.dart';
 import 'package:plezy/widgets/system_clock.dart';
 import 'package:plezy/widgets/video_controls/widgets/video_timeline_bar.dart';
 
+import '../test_helpers/backend_client_fixtures.dart';
+import '../test_helpers/http_fixtures.dart';
+import '../test_helpers/mock_player_channels.dart';
 import '../test_helpers/watch_together_fakes.dart';
 import '../test_helpers/media_items.dart';
 import '../test_helpers/prefs.dart';
 import '../test_helpers/theme.dart';
 
+class _SubtitlePlayer extends FakeSyncPlayer {
+  _SubtitlePlayer() : super(position: const Duration(minutes: 5));
+  final native = [
+    for (final (index, id) in [(5, 'native-42'), (7, 'native-43')])
+      SubtitleTrack(
+        id: id,
+        language: 'por',
+        isExternal: true,
+        uri: 'https://jf.example.com/Videos/episode/a/Subtitles/$index/Stream.srt?ApiKey=token',
+      ),
+  ];
+  SubtitleTrack? selected;
+  bool reject = false;
+  @override
+  PlayerState get state => super.state.copyWith(
+    tracks: Tracks(subtitle: native),
+    track: TrackSelection(
+      audio: const AudioTrack(id: 'audio-2'),
+      subtitle: selected ?? native.first,
+    ),
+  );
+  @override
+  Future<void> selectSubtitleTrack(SubtitleTrack track) async {
+    commandLog.add('select:${track.id}');
+    if (!reject) selected = track;
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('Jellyfin subtitle application', () {
+    late JellyfinClient client;
+    late PlaybackSession active;
+    late JellyfinSubtitlePlayback target;
+    late _SubtitlePlayer player;
+    late List<int> switches;
+    late List<Map<String, Object?>> streams;
+    late Completer<void> requested;
+    late Completer<void> release;
+    var currentAttempt = true;
+    var online = true;
+
+    PlaybackSession session({String episode = 'episode', String source = 'a', bool transcode = false}) {
+      final metadata = testMediaItem(
+        backend: MediaBackend.jellyfin,
+        id: episode,
+        serverId: 'srv-1',
+        kind: MediaKind.episode,
+      );
+      return PlaybackSession(
+        context: PlaybackContext(
+          metadata: metadata,
+          result: PlaybackInitializationResult(
+            availableVersions: [MediaVersion(id: source)],
+            mediaInfo: MediaSourceInfo(
+              videoUrl: 'https://jf.example.com/video',
+              audioTracks: [],
+              subtitleTracks: [],
+              chapters: [],
+              mediaSourceId: source,
+            ),
+            activeAudioStreamId: 2,
+            isTranscoding: transcode,
+          ),
+          sourceKind: transcode ? PlaybackSourceKind.remoteTranscode : PlaybackSourceKind.remoteDirect,
+          reportingMode: PlaybackReportingMode.online,
+          reportingClient: client,
+        ),
+        qualityPreset: transcode ? TranscodeQualityPreset.p720_3mbps : TranscodeQualityPreset.original,
+        mediaSourceId: source,
+      );
+    }
+
+    JellyfinSubtitlePlayback capture([Player? engine]) => JellyfinSubtitlePlayback(
+      session: active,
+      player: engine ?? player,
+      currentSession: () => active,
+      activeClient: () => online && currentAttempt ? client : null,
+      transitionGate: PlaybackTransitionGate(),
+      onCatalogChanged: (session) => active = session,
+      onSelected: (track, {sourceStreamId}) async => switches.add(sourceStreamId!),
+    );
+
+    setUp(() async {
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      JellyfinApiCache.initialize(db);
+      addTearDown(db.close);
+      requested = Completer<void>();
+      release = Completer<void>();
+      online = currentAttempt = true;
+      streams = [
+        for (final i in [5, 7])
+          {
+            'Type': 'Subtitle',
+            'Index': i,
+            'Language': 'por',
+            'Codec': 'subrip',
+            'IsExternal': true,
+            'DeliveryUrl': 'https://elsewhere.test/trap',
+          },
+      ];
+      client = testJellyfinClient(
+        handler: (request) async {
+          expect(request.method, 'GET');
+          expect(request.url.path, '/Users/user-1/Items/episode');
+          requested.complete();
+          await release.future;
+          return jsonResponse({
+            'Id': 'episode',
+            'Type': 'Episode',
+            'MediaSources': [
+              {'Id': 'b', 'MediaStreams': streams},
+              {'Id': 'a', 'MediaStreams': streams},
+            ],
+          });
+        },
+      );
+      addTearDown(client.close);
+      switches = [];
+      player = _SubtitlePlayer();
+      active = session();
+      target = capture();
+    });
+
+    Future<SubtitleDownloadApplyOutcome> apply() => target.ready('srv-1', 'episode', 'a', 7);
+
+    for (final reason in [
+      'episodeChangedIgnoresReady',
+      'differentSourceSameItemIsIgnored',
+      'sameItemNewSession',
+      'pendingAttempt',
+      'logout',
+    ]) {
+      test(reason, () async {
+        final applying = apply();
+        await requested.future;
+        switch (reason) {
+          case 'episodeChangedIgnoresReady':
+            active = session(episode: 'other');
+          case 'differentSourceSameItemIsIgnored':
+            active = session(source: 'b');
+          case 'sameItemNewSession':
+            active = session();
+          case 'pendingAttempt':
+            currentAttempt = false;
+          case 'logout':
+            online = false;
+        }
+        release.complete();
+        expect(await applying, SubtitleDownloadApplyOutcome.superseded);
+        expect(switches, isEmpty);
+        expect(player.commandLog, isEmpty);
+      });
+    }
+
+    test('newTrackByIndexNotLanguage', () async {
+      release.complete();
+      expect(await apply(), SubtitleDownloadApplyOutcome.applied);
+      expect(switches.single, 7);
+      expect(player.state.track.subtitle?.id, 'native-43');
+      expect(player.commandLog, ['select:native-43']);
+    });
+
+    for (final invalid in ['missing', 'missingIndex', 'duplicate', 'embedded']) {
+      test('cannot activate an unverified index ($invalid)', () async {
+        switch (invalid) {
+          case 'missing':
+            streams.removeLast();
+          case 'missingIndex':
+            streams.last.remove('Index');
+          case 'duplicate':
+            streams.add(streams.last);
+          case 'embedded':
+            streams.last['IsExternal'] = false;
+        }
+        release.complete();
+        expect(await apply(), SubtitleDownloadApplyOutcome.unavailable);
+        expect(switches, isEmpty);
+        expect(player.commandLog, isEmpty);
+      });
+    }
+
+    test('manual refresh publishes external tracks without switching', () async {
+      release.complete();
+      final before = active;
+      await target.refresh();
+      expect(active.context, same(before.context));
+      expect(active.mediaInfo!.subtitleTracks.map((track) => track.id), [5, 7]);
+      expect(active.subtitleSidecars.map((row) => row.sourceStreamId), [5, 7]);
+      expect(switches, isEmpty);
+      expect(player.commandLog, isEmpty);
+    });
+
+    test('a native acknowledgement without selection cannot confirm activation', () async {
+      player.reject = true;
+      release.complete();
+      expect(await apply(), SubtitleDownloadApplyOutcome.unavailable);
+      expect(switches, isEmpty);
+    });
+
+    test('same filename on another origin cannot satisfy a confirmation', () async {
+      player.native.last = player.native.last.copyWith(
+        uri: 'https://outside.test/Videos/episode/a/Subtitles/7/Stream.srt?ApiKey=token',
+      );
+      release.complete();
+      expect(await apply(), SubtitleDownloadApplyOutcome.unavailable);
+      expect(player.commandLog, isEmpty);
+      expect(switches, isEmpty);
+    });
+
+    for (final mode in ['direct', 'transcode', 'superseded']) {
+      test('Android verifies the selected external URI after preparing again ($mode)', () async {
+        resetSharedPreferencesForTest();
+        SettingsService.resetForTesting();
+        await SettingsService.getInstance();
+        late PlayerAndroid android;
+        const uri = 'https://jf.example.com/Videos/episode/a/Subtitles/7/Stream.srt?ApiKey=token';
+        final commands = <String>[];
+        void publish({bool attached = false}) => android.handlePropertyChange('track-list', [
+          {'type': 'audio', 'id': 'audio-a', 'selected': attached},
+          {'type': 'audio', 'id': 'audio-b', 'selected': !attached},
+          {'type': 'sub', 'id': 'pt1', 'lang': 'por', 'selected': true},
+          if (attached) {'type': 'sub', 'id': 'pt2', 'lang': 'por', 'external': true, 'external-filename': uri},
+        ]);
+        await withMockPlayerChannels(
+          methodChannelName: 'com.plezy/exo_player',
+          eventChannelName: 'com.plezy/exo_player/events',
+          methodHandler: (call) async {
+            switch (call.method) {
+              case 'initialize':
+                return true;
+              case 'addSubtitleTrack':
+                final args = call.arguments as Map;
+                commands.add('add:${args['uri'] == uri && args['select'] == true}');
+                if (mode == 'superseded') active = session();
+                publish(attached: true);
+              case 'selectAudioTrack':
+                final id = (call.arguments as Map)['trackId'];
+                commands.add('audio:$id');
+                android.handlePropertyChange('aid', id);
+              case 'selectSubtitleTrack':
+                final id = (call.arguments as Map)['trackId'];
+                commands.add('subtitle:$id');
+                android.handlePropertyChange('sid', id);
+              case 'open' || 'pause' || 'play' || 'seek':
+                commands.add(call.method);
+            }
+            return null;
+          },
+          testBody: () async {
+            android = PlayerAndroid();
+            try {
+              await android.requestAudioFocus();
+              android.handlePropertyChange('pause', mode == 'transcode');
+              android.handlePropertyChange('time-pos', 133.5);
+              publish();
+              final initial = session(transcode: mode == 'transcode');
+              active = initial;
+              target = capture(android);
+              release.complete();
+              final outcome = await apply();
+              if (mode == 'superseded') {
+                expect(outcome, SubtitleDownloadApplyOutcome.superseded);
+                expect(switches, isEmpty);
+                expect(commands, ['add:true']);
+                return;
+              }
+              expect(outcome, SubtitleDownloadApplyOutcome.applied);
+              expect(commands, ['add:true', 'audio:audio-b', 'subtitle:pt2']);
+              expect(switches, [7]);
+              expect(android.state.track.audio?.id, 'audio-b');
+              expect(android.state.track.subtitle?.uri, uri);
+              expect(android.currentPosition, const Duration(milliseconds: 133500));
+              expect(android.state.playing, mode != 'transcode');
+              expect(active.qualityPreset, initial.qualityPreset);
+              expect(active.context, same(initial.context));
+            } finally {
+              await android.dispose();
+            }
+          },
+        );
+      });
+    }
+
+    test('reloadPreservesPlayback', () async {
+      active = session(transcode: true);
+      target = capture();
+      final before = active;
+      final audioBefore = player.state.track.audio;
+      final pausedBefore = !player.state.playing;
+      final position = player.state.position;
+      release.complete();
+      expect(await apply(), SubtitleDownloadApplyOutcome.applied);
+      expect(player.state.track.audio, audioBefore);
+      expect(!player.state.playing, pausedBefore);
+      expect(player.state.position, position);
+      expect(active.qualityPreset, before.qualityPreset);
+      expect(active.audioStreamId, before.audioStreamId);
+      expect(active.isTranscoding, isTrue);
+      expect(active.context, same(before.context));
+      expect(player.commandLog, ['select:native-43']);
+    });
+  });
 
   group('resolveShaderTogglePreset', () {
     test('turns shaders off when a shader is currently active', () {

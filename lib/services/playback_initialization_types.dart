@@ -108,6 +108,9 @@ class PlaybackSubtitleSidecar {
   const PlaybackSubtitleSidecar({required this.sourceStreamId, required this.track, this.preload = false});
 }
 
+/// Text sidecars refreshed independently of the currently loaded stream.
+typedef ExternalSubtitleCatalog = ({List<MediaSubtitleTrack> tracks, List<PlaybackSubtitleSidecar> sidecars});
+
 /// What an OS-level external player is handed: a stream URL it can fetch
 /// without custom headers (token in the query string), plus the external
 /// subtitle files it can load alongside that stream.

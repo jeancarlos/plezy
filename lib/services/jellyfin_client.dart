@@ -139,6 +139,7 @@ mixin _JellyfinClientInternals on MediaServerCacheMixin {
     int sourceIndex = 0,
     String? sourceId,
     String? preferredSignature,
+    bool forceRefresh = false,
   });
   String buildDirectStreamUrl(
     String itemId, {

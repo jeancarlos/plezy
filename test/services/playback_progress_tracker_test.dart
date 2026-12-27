@@ -751,6 +751,43 @@ void main() {
       expect(client.playbackStreamSelections.last.subtitleStreamIndex, 3);
     });
 
+    test('Jellyfin progress reports a newly attached subtitle by exact URI', () async {
+      final client = _FakePlexClient();
+      const selected = SubtitleTrack(
+        id: '2',
+        language: 'por',
+        codec: 'srt',
+        isExternal: true,
+        uri: 'https://jf.example/Videos/42/source-1/Subtitles/7/Stream.srt',
+      );
+      final player = _FakePlayer(
+        position: const Duration(seconds: 5),
+        duration: const Duration(seconds: 100),
+        tracks: const Tracks(subtitle: [selected]),
+        track: const TrackSelection(subtitle: selected),
+      );
+      final tracker = PlaybackProgressTracker(
+        client: client,
+        metadata: testMediaItem(id: '42', backend: MediaBackend.jellyfin, kind: MediaKind.movie, serverId: 'srv'),
+        player: player,
+        isOffline: false,
+        mediaInfo: MediaSourceInfo(
+          videoUrl: '',
+          audioTracks: [],
+          chapters: [],
+          mediaSourceId: 'source-1',
+          subtitleTracks: [
+            MediaSubtitleTrack(id: 2, languageCode: 'por', codec: 'srt', selected: false, forced: false),
+          ],
+        ),
+        refreshedSubtitleStreamIndex: (uri) => uri == selected.uri ? 7 : null,
+      );
+      addTearDown(tracker.dispose);
+      await tracker.sendProgress('playing');
+      await Future<void>.delayed(Duration.zero);
+      expect(client.playbackStreamSelections.single.subtitleStreamIndex, 7);
+    });
+
     test('a burned-in subtitle is reported as its source stream, not as off', () async {
       final client = _FakePlexClient();
       const audio = AudioTrack(id: '1', language: 'jpn');

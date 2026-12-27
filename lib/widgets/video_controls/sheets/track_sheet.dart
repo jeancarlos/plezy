@@ -39,7 +39,7 @@ class TrackSheet extends StatelessWidget {
           (t) => t?.subtitle ?? [],
         );
 
-        final state = trackControlsState;
+        final state = trackControlsState.currentSubtitleControls?.call() ?? trackControlsState;
         final hasExternalSourceAudio = state.sourceAudioTracks.any((track) => track.isExternal);
         final useSourceAudio =
             (state.isTranscoding || hasExternalSourceAudio) &&

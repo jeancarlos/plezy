@@ -24,6 +24,7 @@ import 'package:provider/provider.dart';
 
 import '../test_helpers/backend_client_fixtures.dart';
 import '../test_helpers/multi_server_fixtures.dart';
+import '../test_helpers/http_fixtures.dart';
 import '../test_helpers/theme.dart';
 
 void main() {
@@ -77,6 +78,59 @@ void main() {
       expect(find.text('Buscar legendas'), findsNothing);
       expect(state.canSearchSubtitles, isFalse);
       expect(requests, hasLength(2));
+    });
+
+    testWidgets('manual refresh returns to the updated track list without another download', (tester) async {
+      var posts = 0;
+      int? selected;
+      TrackControlsState? updated;
+      final client = testJellyfinClient(
+        handler: (request) async {
+          if (request.method == 'POST') {
+            posts++;
+            return jsonResponse({'state': 'pending', 'operationId': 'operation'}, status: 202);
+          }
+          if (request.url.path.endsWith('/Status/operation')) return jsonResponse({'state': 'saved'});
+          return jsonResponse({
+            'state': 'results',
+            'candidates': [
+              {'candidateId': 'id', 'release': 'WEB-DL', 'language': 'pt-BR'},
+            ],
+          });
+        },
+      );
+      await _openJellyfinTracks(
+        tester,
+        client,
+        testMultiServer(clients: [client]).provider,
+        current: () => updated,
+        refresh: () async {
+          updated = TrackControlsState(
+            subtitleSearchSupported: false,
+            sourceSubtitleTracks: [
+              MediaSubtitleTrack(id: 7, title: 'Newly saved', selected: false, forced: false, external: true),
+            ],
+            sourceSubtitleSidecars: [
+              PlaybackSubtitleSidecar(sourceStreamId: 7, track: SubtitleTrack.uri('https://jf.example.com/7.srt')),
+            ],
+            onSwitchSubtitle: (choice) async => selected = choice.sourceStreamId,
+          );
+        },
+      );
+      await tester.tap(find.text('Search Subtitles'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('WEB-DL'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(t.videoControls.refreshSubtitleTracks));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Local'), findsOneWidget);
+      expect(selected, isNull);
+      await tester.tap(find.textContaining('Newly saved'));
+      await tester.pumpAndSettle();
+      expect(selected, 7);
+      expect(posts, 1);
     });
 
     testWidgets('switching profiles before the first search never uses either session', (tester) async {
@@ -815,8 +869,10 @@ void main() {
 Future<TrackControlsState> _openJellyfinTracks(
   WidgetTester tester,
   JellyfinClient client,
-  MultiServerProvider provider,
-) async {
+  MultiServerProvider provider, {
+  TrackControlsState? Function()? current,
+  Future<void> Function()? refresh,
+}) async {
   final player = _FakeTrackSheetPlayer(
     tracks: const Tracks(
       subtitle: [SubtitleTrack(id: 's1', title: 'Local')],
@@ -829,6 +885,8 @@ Future<TrackControlsState> _openJellyfinTracks(
     serverId: 'srv-1',
     mediaSourceId: 'source-a',
     jellyfinClient: client,
+    currentSubtitleControls: current,
+    onRefreshSubtitleTracks: refresh,
   );
   await tester.pumpWidget(
     ChangeNotifierProvider<MultiServerProvider>.value(

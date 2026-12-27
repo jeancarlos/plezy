@@ -57,6 +57,11 @@ class OverlaySheetController {
   /// Whether a sheet is currently showing (including while animating closed).
   bool get isOpen => _state._isOpen;
 
+  /// A captured page is retired as soon as it is popped, replaced or
+  /// closing, even if its widgets are still mounted for an animation.
+  Object? get activePage =>
+      _state.mounted && _state._isOpen && !_state._isClosing ? _state._pageStack.lastOrNull : null;
+
   /// Fires before the reverse animation, while sheet content is still mounted.
   /// Replacing an open sheet also retires its entire stack immediately.
   Listenable get closeStarted => _state._closeStarted;

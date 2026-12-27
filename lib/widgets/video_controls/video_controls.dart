@@ -23,6 +23,7 @@ import '../../services/jellyfin_client.dart';
 import '../../services/macos_window_service.dart';
 import '../../services/pip_service.dart';
 import '../../services/playback_initialization_types.dart';
+import '../../services/playback_context.dart';
 import '../../services/playback_subtitle_resolver.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -573,7 +574,7 @@ class PlexVideoControls extends StatefulWidget {
   final bool isTranscoding;
   final bool isOfflinePlayback;
   final String? mediaSourceId;
-  final Object? playbackIdentity;
+  final PlaybackContext? playbackIdentity;
   final JellyfinSubtitleReady? onJellyfinSubtitleReady;
   final Future<void> Function()? onRefreshSubtitleTracks;
   final List<MediaAudioTrack> sourceAudioTracks;

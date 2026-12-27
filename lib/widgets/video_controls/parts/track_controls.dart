@@ -157,6 +157,11 @@ extension _PlexVideoControlsTrackMethods on _PlexVideoControlsState {
     final provider = context.read<MultiServerProvider?>();
     final client = server == null ? null : provider?.getClientForServer(server);
     final jellyfin = widget.metadata.backend == MediaBackend.jellyfin;
+    final subtitleSession = _subtitleSession;
+    final ready = widget.onJellyfinSubtitleReady;
+    final refresh = widget.onRefreshSubtitleTracks;
+    bool sameSession() =>
+        mounted && subtitleSession.value && server != null && identical(client, provider?.getClientForServer(server));
     return TrackControlsState(
       availableVersions: versionQuality.availableVersions,
       selectedMediaIndex: widget.selectedMediaIndex,
@@ -194,7 +199,10 @@ extension _PlexVideoControlsTrackMethods on _PlexVideoControlsState {
       onSwitchQualityPreset: versionQuality.canSwitch ? (p) => _switchVersionAndQuality(newPreset: p) : null,
       onSwitchAudioStreamId: versionQuality.canSwitch ? (id) => _switchVersionAndQuality(newAudioStreamId: id) : null,
       onSwitchSubtitle: canSwitchSourceSubtitles
-          ? (choice) => _switchVersionAndQuality(newSubtitleChoice: choice)
+          ? (choice) async {
+              if (jellyfin && !sameSession()) return;
+              await _switchVersionAndQuality(newSubtitleChoice: choice);
+            }
           : null,
       onAudioTrackChanged: widget.onAudioTrackChanged,
       onSubtitleTrackChanged: _onSubtitleTrackChanged,
@@ -217,13 +225,31 @@ extension _PlexVideoControlsTrackMethods on _PlexVideoControlsState {
       mediaTitle: widget.metadata.title,
       onSubtitleDownloaded: _onSubtitleDownloaded,
       subtitleSearchSupported: jellyfin
-          ? !widget.isOfflinePlayback && server != null && provider?.isServerOnline(server) == true
+          ? !widget.isOfflinePlayback &&
+                server != null &&
+                provider?.isServerOnline(server) == true &&
+                identical(widget.playbackIdentity?.reportingClient, client)
           : client?.capabilities.externalSubtitleSearch ?? false,
       jellyfinClient: jellyfin && client is JellyfinClient ? client : null,
       mediaSourceId: jellyfin ? widget.mediaSourceId : null,
       subtitleSession: jellyfin ? _subtitleSession : null,
-      onJellyfinSubtitleReady: widget.onJellyfinSubtitleReady,
-      onRefreshSubtitleTracks: widget.onRefreshSubtitleTracks,
+      onJellyfinSubtitleReady: ready == null
+          ? null
+          : (server, item, source, index) => _onJellyfinSubtitleReady(ready, server, item, source, index),
+      onRefreshSubtitleTracks: refresh == null
+          ? null
+          : () async {
+              await refresh();
+              // Rebuild the controls before popping the search page. Otherwise the
+              // underlying sheet still reads the pre-download list.
+              if (mounted && subtitleSession.value) await WidgetsBinding.instance.endOfFrame;
+            },
+      currentSubtitleControls: jellyfin
+          ? () {
+              if (!sameSession()) return null;
+              return _buildTrackControlsState(playbackState: playbackState, onToggleAlwaysOnTop: onToggleAlwaysOnTop);
+            }
+          : null,
     );
   }
 

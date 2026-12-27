@@ -494,6 +494,7 @@ extension _VideoPlayerPlaybackServiceMethods on VideoPlayerScreenState {
       // not exist yet when the tracker is wired.
       final playbackState = context.read<PlaybackStateProvider>();
       final effectivePlayMethod = playMethod ?? (_isTranscoding ? 'Transcode' : 'DirectPlay');
+      final reportingContext = _playbackContext;
       _progressTracker = PlaybackProgressTracker(
         client: mediaClient,
         metadata: metadata,
@@ -506,6 +507,11 @@ extension _VideoPlayerPlaybackServiceMethods on VideoPlayerScreenState {
         canReportPlayback: () => _firstFrame.rendered && !_hasFatalPlaybackError,
         hasRenderedPlayback: () => _firstFrame.rendered,
         subtitleOffIsDeliberate: () => _playbackSession?.subtitleSelection.declinedPreference == null,
+        refreshedSubtitleStreamIndex: (uri) {
+          final session = _playbackSession;
+          if (session == null || !identical(session.context, reportingContext)) return null;
+          return session.refreshedSubtitles?.sidecars.where((row) => row.track.uri == uri).singleOrNull?.sourceStreamId;
+        },
         burnedSubtitleStreamIndex: () {
           final session = _playbackSession;
           final sourceStreamId = session?.subtitleSelection.primarySourceStreamId;
@@ -514,7 +520,7 @@ extension _VideoPlayerPlaybackServiceMethods on VideoPlayerScreenState {
             isTranscoding: _isTranscoding,
             isLive: widget.isLive,
             choice: PlaybackSourceSubtitleChoice.source(sourceStreamId),
-            sidecars: session.context.result.subtitleSidecars,
+            sidecars: session.subtitleSidecars,
           );
           return burned ? sourceStreamId : null;
         },

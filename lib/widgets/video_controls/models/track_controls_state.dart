@@ -95,6 +95,10 @@ class TrackControlsState {
   final JellyfinSubtitleReady? onJellyfinSubtitleReady;
   final Future<void> Function()? onRefreshSubtitleTracks;
 
+  /// The overlay owns the original controls snapshot. After a manual
+  /// refresh, read the updated catalog only for the same playback.
+  final TrackControlsState? Function()? currentSubtitleControls;
+
   final bool subtitleSearchSupported;
 
   const TrackControlsState({
@@ -156,6 +160,7 @@ class TrackControlsState {
     this.subtitleSession,
     this.onJellyfinSubtitleReady,
     this.onRefreshSubtitleTracks,
+    this.currentSubtitleControls,
   });
 
   /// Transcoded subtitle choices must be negotiated with the server and

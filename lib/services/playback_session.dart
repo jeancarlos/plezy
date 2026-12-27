@@ -4,6 +4,7 @@ import '../media/media_source_info.dart';
 import '../media/media_version.dart';
 import '../models/transcode_quality_preset.dart';
 import 'playback_context.dart';
+import 'playback_initialization_types.dart';
 import 'playback_subtitle_resolver.dart';
 
 /// Immutable snapshot of everything that describes the item currently loaded
@@ -25,11 +26,13 @@ class PlaybackSession {
   /// version index when the version list provides one.
   final String? mediaSourceId;
   final PlaybackSubtitleSelection subtitleSelection;
+  final ExternalSubtitleCatalog? refreshedSubtitles;
 
   const PlaybackSession({
     required this.context,
     required this.qualityPreset,
     this.mediaSourceId,
+    this.refreshedSubtitles,
     this.subtitleSelection = const PlaybackSubtitleSelection.off(),
   });
 
@@ -61,6 +64,7 @@ class PlaybackSession {
       qualityPreset: qualityPreset,
       mediaSourceId: mediaSourceId,
       subtitleSelection: selection,
+      refreshedSubtitles: refreshedSubtitles,
     );
   }
 
@@ -87,5 +91,30 @@ class PlaybackSession {
 
   List<MediaVersion> get availableVersions => context.result.availableVersions;
 
-  MediaSourceInfo? get mediaInfo => context.result.mediaInfo;
+  MediaSourceInfo? get mediaInfo => refreshedSubtitles == null
+      ? context.result.mediaInfo
+      : context.result.mediaInfo?.copyWith(subtitleTracks: refreshedSubtitles!.tracks);
+
+  List<PlaybackSubtitleSidecar> get subtitleSidecars => refreshedSubtitles?.sidecars ?? context.result.subtitleSidecars;
+
+  /// Keep the committed playback context and the negotiated embedded tracks.
+  /// A metadata refresh must never change the selected version or reopen video.
+  PlaybackSession withExternalSubtitles(ExternalSubtitleCatalog external) {
+    final original = context.result.mediaInfo!.subtitleTracks;
+    final retained = original.where((row) => !row.isExternalFile || !external.tracks.any((t) => t.id == row.id));
+    final retainedIds = retained.map((row) => row.id).toSet();
+    return PlaybackSession(
+      context: context,
+      qualityPreset: qualityPreset,
+      mediaSourceId: mediaSourceId,
+      subtitleSelection: subtitleSelection,
+      refreshedSubtitles: (
+        tracks: [...retained, ...external.tracks.where((row) => !retainedIds.contains(row.id))],
+        sidecars: [
+          ...context.result.subtitleSidecars.where((row) => retainedIds.contains(row.sourceStreamId)),
+          ...external.sidecars.where((row) => !retainedIds.contains(row.sourceStreamId)),
+        ],
+      ),
+    );
+  }
 }

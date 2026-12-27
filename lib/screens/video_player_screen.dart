@@ -112,6 +112,7 @@ import 'video_player/live_timeline_report.dart';
 import 'video_player/wakelock_controller.dart';
 import 'video_player/playback_failure_action.dart';
 import 'video_player/playback_transition_gate.dart';
+import 'video_player/jellyfin_subtitle_playback.dart';
 import 'video_player/open_http_503_watchdog.dart';
 import 'video_player/open_failure_log.dart';
 import 'video_player/live_tv_session_args.dart';
@@ -2958,7 +2959,7 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
   }
 
   PlaybackSubtitleSidecar? _sidecarForSourceStreamId(PlaybackSession session, int sourceStreamId) {
-    for (final candidate in session.context.result.subtitleSidecars) {
+    for (final candidate in session.subtitleSidecars) {
       if (candidate.sourceStreamId == sourceStreamId) return candidate;
     }
     return null;

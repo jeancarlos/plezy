@@ -71,6 +71,30 @@ extension _PlexVideoControlsNavigationMethods on _PlexVideoControlsState {
     videoPlayerState?.navigateToQueueItem(item);
   }
 
+  Future<SubtitleDownloadApplyOutcome> _onJellyfinSubtitleReady(
+    JellyfinSubtitleReady ready,
+    String serverId,
+    String itemId,
+    String mediaSourceId,
+    int streamIndex,
+  ) async {
+    if (!mounted ||
+        widget.isLive ||
+        widget.isOfflinePlayback ||
+        widget.metadata.backend != MediaBackend.jellyfin ||
+        widget.metadata.serverId != serverId ||
+        widget.metadata.id != itemId ||
+        widget.mediaSourceId != mediaSourceId) {
+      return SubtitleDownloadApplyOutcome.superseded;
+    }
+    // A renderer-level visibility switch could hide a successful selection.
+    // Keep the user's visibility preference and offer manual selection.
+    if (!_subtitlesVisible) return SubtitleDownloadApplyOutcome.unavailable;
+    final session = _subtitleSession;
+    final outcome = await ready(serverId, itemId, mediaSourceId, streamIndex);
+    return mounted && session.value ? outcome : SubtitleDownloadApplyOutcome.superseded;
+  }
+
   Future<SubtitleDownloadApplyOutcome> _onSubtitleDownloaded({
     required String serverId,
     required String ratingKey,

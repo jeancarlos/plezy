@@ -46,6 +46,46 @@ bool _sameSubtitleSource({
 /// instead of pushing a new route. Shared by episode navigation, lifecycle
 /// restore, spurious-EOF recovery, Watch Together, and the companion remote.
 extension _VideoPlayerReloadMethods on VideoPlayerScreenState {
+  JellyfinSubtitlePlayback _bindJellyfinSubtitles({
+    required PlaybackSession session,
+    required _PlaybackAttempt attempt,
+    required Player currentPlayer,
+    required OverlaySheetController overlay,
+  }) {
+    final page = overlay.activePage;
+    return JellyfinSubtitlePlayback(
+      session: session,
+      player: currentPlayer,
+      currentSession: () => _playbackSession,
+      transitionGate: _transitionGate,
+      activeClient: () {
+        if (!mounted ||
+            !attempt.isCurrent ||
+            !identical(attempt, _playbackAttempt) ||
+            !identical(currentPlayer, player) ||
+            !identical(currentPlayer, attempt.player) ||
+            _hasFatalPlaybackError ||
+            _isOfflinePlayback ||
+            widget.isLive ||
+            page == null ||
+            !identical(page, overlay.activePage) ||
+            _currentMetadata.globalKey != session.metadata.globalKey) {
+          return null;
+        }
+        final provider = context.read<MultiServerProvider>();
+        final server = serverIdOrNull(session.metadata.serverId);
+        if (server == null || !provider.isServerOnline(server)) return null;
+        final client = provider.getClientForServer(server);
+        return client is JellyfinClient ? client : null;
+      },
+      onCatalogChanged: (updated) => _setPlayerState(() {
+        _playbackSession = updated;
+        _trackManager?.mediaInfo = updated.mediaInfo;
+      }),
+      onSelected: _onSubtitleTrackChanged,
+    );
+  }
+
   Future<PlaybackSourceChangeOutcome> _switchPlaybackSource({
     int? newMediaIndex,
     TranscodeQualityPreset? newPreset,
@@ -227,6 +267,7 @@ extension _VideoPlayerReloadMethods on VideoPlayerScreenState {
         preserveCurrentTrackSelection: false,
         preferredSubtitleTrackOverride: preferredSubtitleTrackForReload,
         transitionLease: transitionLease,
+        startPaused: isSubtitleChange && _playbackSession?.refreshedSubtitles != null && !currentPlayer.state.playing,
         reason: 'source switch',
       );
       if (outcome == MediaReloadOutcome.opened) {
@@ -314,16 +355,24 @@ extension _VideoPlayerReloadMethods on VideoPlayerScreenState {
     final nativeTracks = currentPlayer.state.tracks.subtitle;
     final session = _playbackSession;
     final sourceSidecar = session == null ? null : _sidecarForSourceStreamId(session, sourceStreamId);
-    final nativeTrack = PlaybackSubtitleResolver.nativeTrackForSource(
-      sourceTrack: sourceTrack,
-      nativeTracks: nativeTracks,
-      allSourceTracks: info.subtitleTracks,
-      isResolvedSidecar: sourceSidecar != null,
-      isContainerSidecar: sourceSidecar?.track.isContainer == true,
-      currentSourceStreamId: session?.subtitleSelection.primarySourceStreamId,
-      selectedNativeTrack: currentPlayer.state.track.subtitle,
-    );
+    final refreshedFile = session?.refreshedSubtitles != null && sourceTrack.isExternalFile;
+    final nativeTrack = refreshedFile
+        ? nativeTracks
+              .where((track) => track.isExternal && track.uri != null && track.uri == sourceSidecar?.track.uri)
+              .singleOrNull
+        : PlaybackSubtitleResolver.nativeTrackForSource(
+            sourceTrack: sourceTrack,
+            nativeTracks: nativeTracks,
+            allSourceTracks: info.subtitleTracks,
+            isResolvedSidecar: sourceSidecar != null,
+            isContainerSidecar: sourceSidecar?.track.isContainer == true,
+            currentSourceStreamId: session?.subtitleSelection.primarySourceStreamId,
+            selectedNativeTrack: currentPlayer.state.track.subtitle,
+          );
     if (nativeTrack == null) {
+      // This sidecar was discovered after open. Waiting for the original
+      // track-list cannot attach it. An explicit manual pick may reopen it.
+      if (refreshedFile) return false;
       final trackManager = _trackManager;
       if (!_isTranscoding || sourceSidecar == null || trackManager == null) return false;
 

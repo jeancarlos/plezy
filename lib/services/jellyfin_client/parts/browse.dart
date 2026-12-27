@@ -824,13 +824,16 @@ mixin _JellyfinBrowseMethods on _JellyfinClientInternals {
   final Map<String, Future<MediaItem?>> _inFlightItems = {};
 
   @override
-  Future<MediaItem?> fetchItem(String id) {
+  Future<MediaItem?> fetchItem(String id, {bool forceRefresh = false}) {
     final existing = _inFlightItems[id];
-    if (existing != null) return existing;
+    if (!forceRefresh && existing != null) return existing;
 
+    // An older GET may predate a subtitle download. Supersede it for
+    // future readers and prevent its late response overwriting the row.
     late final Future<MediaItem?> request;
-    request = _fetchItemOnce(id).whenComplete(() {
-      if (identical(_inFlightItems[id], request)) _inFlightItems.remove(id);
+    bool isCurrent() => identical(_inFlightItems[id], request);
+    request = _fetchItemOnce(id, networkOnly: forceRefresh, isCurrent: isCurrent).whenComplete(() {
+      if (isCurrent()) _inFlightItems.remove(id);
     });
     _inFlightItems[id] = request;
     return request;
@@ -863,7 +866,7 @@ mixin _JellyfinBrowseMethods on _JellyfinClientInternals {
     return fetchItem(id);
   }
 
-  Future<MediaItem?> _fetchItemOnce(String id) async {
+  Future<MediaItem?> _fetchItemOnce(String id, {required bool networkOnly, required bool Function() isCurrent}) async {
     final endpoint = '/Users/${_segment(connection.userId)}/Items/${_segment(id)}';
     // Contract:
     //   - 200 with parseable Map → MediaItem
@@ -876,17 +879,24 @@ mixin _JellyfinBrowseMethods on _JellyfinClientInternals {
     //   - Pure transport errors (no HTTP response) → fall back to cached row
     //     when present, otherwise rethrow.
     if (isOfflineMode) {
+      if (networkOnly) return null;
       final cached = await cache.get(ServerId(cacheServerId), endpoint);
       if (cached is Map<String, dynamic>) return _mapItem(cached);
       return null;
     }
     try {
-      final response = await _http.get(endpoint, queryParameters: {'Fields': _detailFields});
+      final response = await _http.get(
+        endpoint,
+        queryParameters: {'Fields': _detailFields},
+        followRedirects: !networkOnly,
+        allowEndpointFailover: !networkOnly,
+      );
       throwIfHttpError(response);
       final data = response.data;
       if (data is! Map<String, dynamic>) return null;
+      if (networkOnly && (response.statusCode != 200 || isOfflineMode || data['Id'] != id)) return null;
       try {
-        await cache.put(ServerId(cacheServerId), endpoint, data);
+        if (isCurrent()) await cache.put(ServerId(cacheServerId), endpoint, data);
       } catch (e, st) {
         appLogger.w('JellyfinClient.fetchItem cache write failed', error: e, stackTrace: st);
       }
@@ -898,12 +908,13 @@ mixin _JellyfinBrowseMethods on _JellyfinClientInternals {
       // timeout) carry no status code — and the HTTP layer wraps them into
       // [MediaServerHttpException], so they arrive here rather than in the
       // generic catch below. Apply the documented cache fallback (#1867).
-      if (e.statusCode != null || e.isCancellation) rethrow;
+      if (networkOnly || e.statusCode != null || e.isCancellation) rethrow;
       appLogger.w('JellyfinClient.fetchItem network call failed', error: e);
       final cached = await _cachedItemFallback(endpoint);
       if (cached != null) return cached;
       rethrow;
     } catch (e) {
+      if (networkOnly) rethrow;
       // Non-HTTP failure while handling the response (e.g. mapping). Same
       // best-effort fallback before surfacing.
       appLogger.w('JellyfinClient.fetchItem network call failed', error: e);

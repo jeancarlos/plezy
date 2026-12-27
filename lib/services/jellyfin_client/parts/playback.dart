@@ -54,6 +54,8 @@ String _jellyfinTranscodeVideoCodecsTs() => [
 mixin _JellyfinPlaybackMethods on _JellyfinClientInternals {
   // Implemented by _JellyfinBrowseMethods (cross-part call, same pattern as
   // _JellyfinImageDownloadMethods' redeclarations).
+  @override
+  Future<MediaItem?> fetchItem(String id, {bool forceRefresh = false});
   Future<MediaItem?> fetchItemFreshCacheFirst(String id);
 
   /// Backend-neutral [PlaybackExtras] for [itemId]. Both dialects expose
@@ -698,6 +700,37 @@ mixin _JellyfinPlaybackMethods on _JellyfinClientInternals {
     return externalSubtitles;
   }
 
+  /// Only use an explicit, unique Jellyfin stream index. The general
+  /// playback mapper can synthesize missing indexes for display, which is
+  /// never safe for a download confirmation. Build the authenticated URL
+  /// from the pinned source, ignoring any remote DeliveryUrl.
+  Future<ExternalSubtitleCatalog?> fetchExternalSubtitleCatalog(String itemId, String sourceId) async {
+    final bundle = await fetchPlaybackBundle(itemId, sourceId: sourceId, forceRefresh: true);
+    if (bundle == null || bundle.selectedSourceId != sourceId) return null;
+    final streams = bundle.selectedSource['MediaStreams'];
+    if (streams is! List) return null;
+    final seen = <int>{};
+    final duplicates = <int>{};
+    for (final stream in streams.whereType<Map<String, dynamic>>()) {
+      final index = stream['Index'];
+      if (index is int && !seen.add(index)) duplicates.add(index);
+    }
+    final info = jellyfinMediaSourceToMediaSourceInfo({
+      'Id': sourceId,
+      'MediaStreams': [
+        for (final stream in streams.whereType<Map<String, dynamic>>())
+          if (stream case {
+            'Type': 'Subtitle',
+            'Index': int index,
+            'IsExternal': true,
+            'Codec': String codec,
+          } when index >= 0 && !duplicates.contains(index) && CodecUtils.isTextSubtitleCodec(codec))
+            {...stream, 'DeliveryUrl': null},
+      ],
+    });
+    return (tracks: info.subtitleTracks, sidecars: _buildExternalSubtitles(itemId, sourceId, info));
+  }
+
   /// Internal accessor for [PlaybackInitializationService]. Returns the
   /// chosen `MediaSource` JSON, every available source's [MediaVersion],
   /// and the item's `Chapters` array. One round-trip vs. fetchItem + raw
@@ -707,16 +740,29 @@ mixin _JellyfinPlaybackMethods on _JellyfinClientInternals {
   /// [sourceId] wins when present because Jellyfin plugins may reorder merged
   /// `MediaSources` between requests. [sourceIndex] is clamped to the valid
   /// range as a fallback to mirror Plex's `parseVideoPlaybackDataFromJson`.
+  /// [forceRefresh] bypasses cache and requires one exact [sourceId].
   @override
   Future<JellyfinPlaybackBundle?> fetchPlaybackBundle(
     String itemId, {
     int sourceIndex = 0,
     String? sourceId,
     String? preferredSignature,
+    bool forceRefresh = false,
   }) async {
-    final item = await fetchItemFreshCacheFirst(itemId);
+    if (forceRefresh && (sourceId == null || sourceId.isEmpty || sourceId.trim() != sourceId)) return null;
+    final item = forceRefresh ? await fetchItem(itemId, forceRefresh: true) : await fetchItemFreshCacheFirst(itemId);
     final raw = item?.raw;
     if (raw is! Map<String, dynamic>) return null;
+    if (forceRefresh) {
+      // A confirmed subtitle index belongs to exactly one source. Never
+      // substitute the saved version, signature or ordinal on a refresh.
+      final sources = raw['MediaSources'];
+      if (raw['Id'] != itemId ||
+          sources is! List ||
+          sources.where((source) => source is Map<String, dynamic> && source['Id'] == sourceId).length != 1) {
+        return null;
+      }
+    }
     return _playbackBundleFromRaw(
       raw,
       sourceIndex: sourceIndex,

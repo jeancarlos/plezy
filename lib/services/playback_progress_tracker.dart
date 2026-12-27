@@ -101,6 +101,9 @@ class PlaybackProgressTracker {
   /// as `-1` would make Jellyfin remember "off" for the item.
   final int? Function()? burnedSubtitleStreamIndex;
 
+  /// Maps sidecars attached after open, absent from the original [mediaInfo].
+  final int? Function(String uri)? refreshedSubtitleStreamIndex;
+
   /// Timer for periodic progress updates
   Timer? _progressTimer;
 
@@ -228,6 +231,7 @@ class PlaybackProgressTracker {
     this.hasRenderedPlayback,
     this.subtitleOffIsDeliberate,
     this.burnedSubtitleStreamIndex,
+    this.refreshedSubtitleStreamIndex,
     this.updateInterval = const Duration(seconds: 10),
   }) : assert(!isOffline || offlineWatchService != null, 'offlineWatchService is required when isOffline is true'),
        assert(isOffline || client != null, 'client is required when isOffline is false') {
@@ -841,6 +845,8 @@ class PlaybackProgressTracker {
     }
 
     if (track.isExternal && track.uri != null) {
+      final refreshed = refreshedSubtitleStreamIndex?.call(track.uri!);
+      if (refreshed != null) return refreshed;
       for (final mediaTrack in info.subtitleTracks) {
         final key = mediaTrack.key;
         if (mediaTrack.isExternal && key != null && track.uri!.contains(key)) {

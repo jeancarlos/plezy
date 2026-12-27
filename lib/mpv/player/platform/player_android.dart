@@ -264,6 +264,19 @@ class PlayerAndroid extends PlayerBase {
     await invoke('selectAudioTrack', {'trackId': track.id});
   }
 
+  /// Existing ExoPlayerPlugin operation. Media3 re-prepares the current
+  /// media at its saved position and playWhenReady. Its default selection
+  /// is provisional until the caller verifies the published native track.
+  Future<void> attachExternalSubtitle(SubtitleTrack track) async {
+    if (disposed || !initialized || _subtitlesHidden) return;
+    await invoke('addSubtitleTrack', {
+      'uri': track.uri,
+      'title': track.title,
+      'language': track.language,
+      'select': true,
+    });
+  }
+
   /// ExoPlayer has no renderer-level subtitle visibility switch, so hiding is
   /// implemented as deselection (see [setProperty]'s `sub-visibility` case).
   /// A selection arriving while subtitles are hidden — the automatic pass
