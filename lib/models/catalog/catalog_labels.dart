@@ -10,7 +10,34 @@ library;
 import '../../i18n/strings.g.dart';
 import '../../services/catalog/catalog_source.dart';
 import 'catalog_item.dart';
+import 'catalog_cast_member.dart';
 import 'catalog_metadata.dart';
+
+/// Keep gaps visible. Consecutive credits in the same season form one range.
+String episodeCreditLabel(List<(int, int)> episodes) {
+  String number(int n) => n.toString().padLeft(2, '0');
+  final parts = <String>[];
+  for (var i = 0; i < episodes.length; i++) {
+    final (season, first) = episodes[i];
+    var last = first;
+    while (i + 1 < episodes.length && episodes[i + 1] == (season, last + 1)) {
+      i++;
+      last++;
+    }
+    final start = 'S${number(season)}E${number(first)}';
+    parts.add(last == first ? start : '$start–E${number(last)}');
+  }
+  return parts.join(' • ');
+}
+
+String? performanceRole(CatalogCastMember actor) {
+  final role = actor.secondary;
+  if (role == null || LocaleSettings.currentLocale.languageCode != 'pt') return role;
+  return role
+      .replaceAll('(voice)', '(voz)')
+      .replaceAll('(archive footage)', '(arquivo)')
+      .replaceAll(RegExp(r'^Self(?=\s|$)'), 'Participação própria');
+}
 
 String statusLabel(CatalogAirStatus status) => switch (status) {
   CatalogAirStatus.airing => t.explore.status.airing,

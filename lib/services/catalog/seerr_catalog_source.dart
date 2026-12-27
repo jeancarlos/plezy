@@ -12,6 +12,9 @@ import '../../models/seerr/seerr_request.dart';
 import '../../utils/app_logger.dart';
 import '../../utils/country_codes.dart';
 import '../../utils/external_ids.dart';
+import '../../utils/serial_future_queue.dart';
+import '../jellyfin_client.dart';
+import '../../media/media_server_client.dart';
 import '../../utils/trailer_urls.dart';
 import '../seerr/seerr_client.dart';
 import '../seerr/seerr_constants.dart';
@@ -90,10 +93,56 @@ class SeerrCatalogSource implements CatalogSource {
     return _toPage(await results, await origin).items;
   }
 
+  // Scope to the signed-in source. A rail can hit several broken images
+  // in one frame, so share requests and keep background lookups serial.
+  final _queue = SerialFutureQueue();
+  final _portraits = <(MediaServerClient?, String?, int?), Future<String?>>{};
+  bool _disposed = false;
+
+  Future<String?> portrait({MediaServerClient? library, String? personId, int? tmdbId}) {
+    if (_disposed || (tmdbId == null && (library == null || personId == null || personId.trim().isEmpty))) {
+      return Future.value();
+    }
+    final key = (library, personId, tmdbId);
+    final existing = _portraits[key];
+    if (existing != null) return existing;
+    if (_portraits.length >= 128) _portraits.remove(_portraits.keys.first);
+    return _portraits[key] = _queue
+        .run(() async {
+          if (_disposed) return null;
+          final id = tmdbId ?? (await library!.fetchPersonDetails(personId!)).tmdbId;
+          if (_disposed || id == null || id <= 0) return null;
+          final data = await client.getPerson(id);
+          return _personPhoto(data);
+        })
+        .catchError((Object error) {
+          _portraits.remove(key);
+          return null;
+        });
+  }
+
+  Future<String?> libraryPortrait(JellyfinClient library, String name, int tmdbId) =>
+      _queue.run(() async => _disposed ? null : library.personPortrait(name, tmdbId));
+
+  Future<String?> _personPhoto(Map<String, dynamic> data) async {
+    final path = _nonEmpty(data['profilePath'] as String?);
+    if (path != null) return _tmdbImageUrl(await _tmdbImageOrigin(), path, 'w300');
+    final url = data['commonsPortrait'];
+    final uri = url is String ? Uri.tryParse(url) : null;
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        uri.userInfo.isNotEmpty ||
+        uri.hasPort ||
+        !const {'upload.wikimedia.org', 'thumb.wikimedia.org'}.contains(uri.host) ||
+        !uri.path.startsWith('/wikipedia/commons/')) {
+      return null;
+    }
+    return uri.toString();
+  }
+
   /// Supplement the open page only. Library fields always take precedence.
   Future<({MediaPersonDetails details, String? photo})> supplementPerson(MediaPersonDetails local) async {
     final data = await client.getPerson(local.tmdbId!);
-    final portrait = _nonEmpty(data['profilePath'] as String?);
     return (
       details: MediaPersonDetails(
         tmdbId: local.tmdbId,
@@ -102,14 +151,39 @@ class SeerrCatalogSource implements CatalogSource {
         deathDate: local.deathDate ?? MediaPersonDetails.parseDate(data['deathday']),
         birthPlace: local.birthPlace ?? _nonEmpty(data['placeOfBirth'] as String?),
       ),
-      photo: portrait == null ? null : _tmdbImageUrl(await _tmdbImageOrigin(), portrait, 'w300'),
+      photo: await _personPhoto(data),
     );
   }
 
-  Future<List<CatalogItem>> filmography(int personId) async {
-    final page = client.getPersonCredits(personId);
+  Future<List<CatalogItem>> filmography(int personId, String personName) async {
     final origin = _tmdbImageOrigin();
-    return _toPage(await page, await origin).items;
+    final credits = await client.getPersonCredits(personId);
+    final imageOrigin = await origin;
+    final items = [
+      for (final credit in credits)
+        _toCatalogItem(
+          credit.media,
+          imageOrigin,
+          performance: CatalogCastMember(
+            tmdbId: personId,
+            name: personName,
+            secondary: credit.role,
+            appearances: credit.episodes,
+          ),
+        ),
+    ];
+    items.sort((a, b) {
+      final byDate = switch ((a.releaseDate, b.releaseDate)) {
+        (final left?, final right?) => right.compareTo(left),
+        (null, null) => 0,
+        (null, _) => 1,
+        (_, null) => -1,
+      };
+      if (byDate != 0) return byDate;
+      final byTitle = a.title.compareTo(b.title);
+      return byTitle != 0 ? byTitle : a.identityKey.compareTo(b.identityKey);
+    });
+    return items;
   }
 
   @override
@@ -119,14 +193,16 @@ class SeerrCatalogSource implements CatalogSource {
 
     // Start every call before awaiting any. Each helper isolates its own
     // failure so detail metadata and recommendations degrade independently.
-    final detailsFuture = _fetchDetails(item.kind, tmdbId);
+    final detailsFuture = _fetchDetails(item.kind, tmdbId, item.performance?.tmdbId);
     final relatedFuture = _fetchRecommendations(item.kind, tmdbId);
     final originFuture = _tmdbImageOrigin();
-    final details = await detailsFuture;
+    final result = await detailsFuture;
+    final details = result?.details;
     final related = await relatedFuture;
     final origin = await originFuture;
 
     return CatalogDetail(
+      appearances: result?.episodes ?? const [],
       item: details == null ? item : item.enrichedWith(_toDetailCatalogItem(details, item.kind, origin)),
       cast: details == null ? const [] : _toCast(details, castLimit, origin),
       related: related == null ? const [] : _toPage(related, origin).items.take(relatedLimit).toList(),
@@ -165,7 +241,8 @@ class SeerrCatalogSource implements CatalogSource {
     totalResults: page.totalResults,
   );
 
-  CatalogItem _toCatalogItem(SeerrMedia m, String imageOrigin) => CatalogItem(
+  CatalogItem _toCatalogItem(SeerrMedia m, String imageOrigin, {CatalogCastMember? performance}) => CatalogItem(
+    performance: performance,
     source: CatalogSourceId.seerr,
     kind: m.isMovie ? MediaKind.movie : MediaKind.show,
     title: m.displayTitle,
@@ -186,9 +263,15 @@ class SeerrCatalogSource implements CatalogSource {
     isAdult: m.isMovie ? m.adult : null,
   );
 
-  Future<SeerrDetails?> _fetchDetails(MediaKind kind, int tmdbId) async {
+  Future<({SeerrDetails details, List<(int, int)> episodes})?> _fetchDetails(
+    MediaKind kind,
+    int tmdbId,
+    int? person,
+  ) async {
     try {
-      return kind == MediaKind.movie ? await client.getMovie(tmdbId) : await client.getTv(tmdbId);
+      if (kind == MediaKind.show && person != null && person > 0) return await client.getTvPerformance(tmdbId, person);
+      final details = kind == MediaKind.movie ? await client.getMovie(tmdbId) : await client.getTv(tmdbId);
+      return (details: details, episodes: const <(int, int)>[]);
     } catch (error) {
       appLogger.w('Seerr: detail load failed for tmdb:$tmdbId', error: error);
       return null;
@@ -582,6 +665,8 @@ class SeerrCatalogSource implements CatalogSource {
 
   @override
   void dispose() {
+    _disposed = true;
+    _portraits.clear();
     _watchlistChanges.dispose();
   }
 }

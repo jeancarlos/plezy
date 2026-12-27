@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:material_symbols_icons/symbols.dart';
 
 import '../focus/card_focus_scope.dart';
 import '../focus/focusable_wrapper.dart';
@@ -15,7 +14,7 @@ import '../utils/platform_detector.dart';
 import '../utils/provider_extensions.dart';
 import 'backend_badge.dart';
 import 'media_card_list_layout.dart';
-import 'optimized_media_image.dart';
+import 'person_portrait.dart';
 import 'settings_builder.dart';
 
 /// A person search result, laid out like the search screen's list-mode media
@@ -126,14 +125,14 @@ class PersonSearchRow extends StatelessWidget {
                   child: SizedBox.square(
                     dimension: avatarSize,
                     child: ClipOval(
-                      child: OptimizedMediaImage(
+                      child: PersonPortrait(
+                        name: person.name,
+                        personId: person.id,
                         client: context.tryGetMediaClientForServer(person.serverId),
                         imagePath: person.thumbPath,
                         width: avatarSize,
                         height: avatarSize,
-                        fit: BoxFit.cover,
                         placeholder: _buildAvatarLoadingPlaceholder,
-                        fallbackIcon: Symbols.person_rounded,
                         imageType: ImageType.avatar,
                       ),
                     ),

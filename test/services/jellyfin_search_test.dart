@@ -644,6 +644,28 @@ void main() {
         )
         .toList();
 
+    test('local cast photos require the same TMDB person id and a visible film', () async {
+      final captured = <Uri>[];
+      final client = makePeopleClient(
+        captured,
+        persons: [
+          for (final id in ['other', 'hidden', 'visible'])
+            {
+              ...personRow(id, 'Alex', primaryTag: 'photo'),
+              'ProviderIds': {'Tmdb': id == 'other' ? '32' : '31'},
+            },
+        ],
+        titlesByPerson: {
+          'other': {'lib-shows': 'Series'},
+          'visible': {'lib-movies': 'Movie'},
+        },
+      );
+      addTearDown(client.close);
+      expect(await client.personPortrait('Alex', 31), contains('/Items/visible/Images/Primary'));
+      expect(titleChecks(captured).map((uri) => uri.queryParameters['PersonIds']), ['hidden', 'visible']);
+      expect(await client.personPortrait('Alex', 45), isNull);
+    });
+
     test('ranks the name-ordered candidates before cutting them to the limit', () async {
       final captured = <Uri>[];
       final client = makePeopleClient(

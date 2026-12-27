@@ -172,26 +172,44 @@ class SeerrClient {
     return data;
   }
 
-  /// Acting credits only. Multiple characters may point to the same film.
-  Future<SeerrPage<SeerrMedia>> getPersonCredits(int id) async {
+  /// A person can play several characters in one title. Movie and series
+  /// ids belong to different namespaces, and episode appearances can overlap.
+  Future<List<({SeerrMedia media, String? role, int? episodes})>> getPersonCredits(int id) async {
     if (id <= 0) throw ArgumentError.value(id, 'id');
     final data = await _request('GET', '/person/$id/combined_credits', query: {'language': _language});
     if (data is! Map || data['id'] != id || data['cast'] is! List) {
       throw const FormatException('Invalid Seerr credits');
     }
-    final seen = <(String, int)>{};
-    final items = <SeerrMedia>[];
+    final titles = <(String, int), SeerrMedia>{};
+    final roles = <(String, int), Set<String>>{};
+    final counts = <(String, int), int>{};
+    final multiple = <(String, int)>{};
     for (final entry in (data['cast'] as List).whereType<Map<String, dynamic>>()) {
       final kind = entry['mediaType'];
       final key = entry['id'];
       if (kind is! String || (kind != 'movie' && kind != 'tv') || key is! int || key <= 0 || entry['adult'] == true) {
         continue;
       }
+      final identity = (kind, key);
       final item = SeerrMedia.fromJson(entry);
-      if (item.displayTitle.isNotEmpty && seen.add((kind, key))) items.add(item);
+      final previous = titles[identity];
+      if (item.displayTitle.isNotEmpty &&
+          (previous == null ||
+              (DateTime.tryParse(previous.date ?? '') == null && DateTime.tryParse(item.date ?? '') != null))) {
+        titles[identity] = item;
+      }
+      if (entry['character'] case final String role when role.trim().isNotEmpty) {
+        (roles[identity] ??= {}).add(role.trim());
+      }
+      if (entry['episodeCount'] case final int count when kind == 'tv' && count > 0) {
+        if (counts.containsKey(identity)) multiple.add(identity);
+        counts[identity] = count;
+      }
     }
-    items.sort((a, b) => (b.popularity ?? 0).compareTo(a.popularity ?? 0));
-    return SeerrPage(items: items, hasMore: false);
+    return [
+      for (final MapEntry(key: key, value: media) in titles.entries)
+        (media: media, role: roles[key]?.join(' / '), episodes: multiple.contains(key) ? null : counts[key]),
+    ];
   }
 
   /// TMDB "more like this" for a title; items lack `mediaType` like the
@@ -228,6 +246,27 @@ class SeerrClient {
   Future<SeerrDetails> getMovie(int tmdbId) => _details('/movie/$tmdbId');
 
   Future<SeerrDetails> getTv(int tmdbId) => _details('/tv/$tmdbId');
+
+  /// Optional Casa extension. Stock Seerr rejects unknown query parameters.
+  Future<({SeerrDetails details, List<(int, int)> episodes})> getTvPerformance(int show, int person) async {
+    final dynamic data;
+    try {
+      data = await _request('GET', '/tv/$show', query: {'language': _language, 'castPersonId': person});
+    } on SeerrApiException catch (error) {
+      if (error.statusCode != 400) rethrow;
+      return (details: await getTv(show), episodes: const <(int, int)>[]);
+    }
+    final details = SeerrDetails.fromJson(data as Map<String, dynamic>);
+    final credit = data['castAppearance'];
+    final found = <(int, int)>{};
+    if (details.id == show && credit is Map && credit['personId'] == person && credit['episodes'] is List) {
+      for (final row in credit['episodes'] as List) {
+        if (row case {'season': final int s, 'episode': final int e} when s >= 0 && e > 0) found.add((s, e));
+      }
+    }
+    final episodes = found.toList()..sort((a, b) => a.$1 == b.$1 ? a.$2.compareTo(b.$2) : a.$1.compareTo(b.$1));
+    return (details: details, episodes: episodes);
+  }
 
   Future<SeerrDetails> _details(String path) async {
     final data = await _request('GET', path, query: {'language': _language});

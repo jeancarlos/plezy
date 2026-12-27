@@ -1631,6 +1631,27 @@ mixin _JellyfinBrowseMethods on _JellyfinClientInternals {
     return found;
   }
 
+  /// A name only narrows the search. Require an exact provider id and a
+  /// visible title before exposing a local portrait on an external cast row.
+  Future<String?> personPortrait(String name, int tmdbId) async {
+    if (isOfflineMode || name.trim().isEmpty || tmdbId <= 0) return null;
+    final rows = await _fetchItemsArray('/Persons', {
+      'userId': connection.userId,
+      'SearchTerm': name.trim(),
+      'Fields': 'ProviderIds',
+      'Limit': '10',
+      'EnableImageTypes': 'Primary',
+      'EnableUserData': 'false',
+      'EnableTotalRecordCount': 'false',
+    });
+    for (final row in rows) {
+      if (JellyfinMappers.personDetails(row).tmdbId != tmdbId) continue;
+      final person = _personFromJson(row);
+      if (person != null && person.thumbPath != null && await _personHasMedia(person.id)) return person.thumbPath;
+    }
+    return null;
+  }
+
   MediaPerson? _personFromJson(Map<String, dynamic> json) {
     final id = json['Id'];
     final name = json['Name'];

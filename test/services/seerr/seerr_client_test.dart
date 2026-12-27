@@ -86,7 +86,7 @@ void main() {
       }),
     );
     addTearDown(client.dispose);
-    expect((await client.getPersonCredits(31)).items.map((i) => i.displayTitle), ['Film', 'TV']);
+    expect((await client.getPersonCredits(31)).map((i) => i.media.displayTitle), ['Film', 'TV']);
     await expectLater(client.getPersonCredits(0), throwsArgumentError);
     await expectLater(client.getPersonCredits(32), throwsFormatException);
   });

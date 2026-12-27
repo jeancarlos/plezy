@@ -89,6 +89,14 @@ String _formatCatalogPercent(double value) {
 /// of which the detail screen and the search list still render in full.
 String _buildMediaMetadataLine(MediaItem item, {CatalogItem? catalogItem, bool compact = false}) {
   final parts = <String>[];
+  if (catalogItem?.performance case final actor?) {
+    if (item.year case final year?) parts.add('$year');
+    if (performanceRole(actor) case final role?) parts.add(role);
+    if (actor.appearances case final count? when !compact || actor.secondary == null) {
+      parts.add(t.explore.episodeCount(n: count));
+    }
+    if (parts.isNotEmpty) return parts.join(' • ');
+  }
 
   if (item.kind == MediaKind.collection) {
     final count = item.childCount ?? item.leafCount;
@@ -648,6 +656,28 @@ class MediaCardState extends State<MediaCard> with ContextMenuTapMixin<MediaCard
     final overlays = <Widget>[
       if (item is MediaItem && _showsWatchedIndicator(item)) WatchedIndicator(item: item),
       if (badgeLabels.isNotEmpty) _CatalogBadges(labels: badgeLabels),
+      if (fullBleed && item is MediaItem && _catalogItem?.performance != null)
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(10, 28, 10, 10),
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Colors.transparent, Colors.black87, Colors.black],
+              ),
+            ),
+            child: Text(
+              _buildMediaMetadataLine(item, catalogItem: _catalogItem, compact: true),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.white, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ),
     ];
     return ExcludeSemantics(
       child: _CatalogFocusBorder(

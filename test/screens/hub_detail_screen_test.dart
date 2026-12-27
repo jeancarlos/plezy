@@ -90,6 +90,33 @@ void main() {
     }
   }
 
+  testWidgets('supplemented actor details follow the active Seerr profile', (tester) async {
+    final harness = await _createHarness([], backend: MediaBackend.jellyfin);
+    final sources = _Sources(_Credits());
+    addTearDown(sources.dispose);
+    await tester.pumpWidget(
+      ChangeNotifierProvider<CatalogSourcesProvider>.value(
+        value: sources,
+        child: harness.wrap(
+          const ActorMediaScreen(
+            serverId: 'server_1',
+            backend: MediaBackend.jellyfin,
+            personId: 'p',
+            actorName: 'Jane',
+            actorThumb: 'https://example.invalid/actor.jpg',
+            initialDetails: MediaPersonDetails(tmdbId: 31, biography: 'Local biography'),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Concord'), findsOneWidget);
+    sources.signOut();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Concord'), findsNothing);
+    expect(find.textContaining('Local biography'), findsOneWidget);
+  });
+
   testWidgets('D-pad focuses the first credit after an empty hub loads', (tester) async {
     final items = [_titled('z', 'Zulu')];
     final harness = await _createHarness(items, backend: MediaBackend.jellyfin);
@@ -672,14 +699,23 @@ class _RecordingLogOutput extends LogOutput {
 class _Sources extends CatalogSourcesProvider {
   _Sources(this.seerrSource);
   @override
-  final SeerrCatalogSource? seerrSource;
+  SeerrCatalogSource? seerrSource;
+  void signOut() {
+    seerrSource = null;
+    notifyListeners();
+  }
 }
 
 class _Credits extends Fake implements SeerrCatalogSource {
   final requests = <int>[];
+  @override
+  Future<({MediaPersonDetails details, String? photo})> supplementPerson(MediaPersonDetails local) async => (
+    details: MediaPersonDetails(tmdbId: local.tmdbId, biography: local.biography, birthPlace: 'Concord'),
+    photo: null,
+  );
 
   @override
-  Future<List<CatalogItem>> filmography(int personId) async {
+  Future<List<CatalogItem>> filmography(int personId, String personName) async {
     requests.add(personId);
     return [];
   }
@@ -694,6 +730,9 @@ class _PagedHubClient implements MediaServerClient {
   int fullHubRequests = 0;
   MediaPersonDetails person = MediaPersonDetails.empty;
   int personPages = 0;
+
+  @override
+  String externalImageUrl(String url, {int? width, int? height, bool cover = false}) => url;
 
   @override
   Future<MediaPersonDetails> fetchPersonDetails(String personId, {AbortController? abort}) async => person;

@@ -37,7 +37,7 @@ Widget seerrFilmography(
     ),
     loadItems: () async {
       if (!context.mounted || context.read<CatalogSourcesProvider>().seerrSource != source) return [];
-      final items = await source.filmography(id);
+      final items = await source.filmography(id, name);
       if (!context.mounted || context.read<CatalogSourcesProvider>().seerrSource != source) return [];
       return [for (final item in items) item.toMediaItem()];
     },

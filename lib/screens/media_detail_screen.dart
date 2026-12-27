@@ -47,6 +47,7 @@ import '../i18n/strings.g.dart';
 import '../theme/mono_tokens.dart';
 import '../widgets/cycling_media_backdrop.dart';
 import '../widgets/optimized_media_image.dart';
+import '../widgets/person_portrait.dart';
 import '../utils/media_image_helper.dart';
 import '../utils/media_quality_labels.dart';
 import '../services/plex_client.dart';
@@ -143,7 +144,6 @@ const String _tvDetailSeasonsErrorHubId = 'detail_seasons_error';
 const String _tvDetailSeasonHubIdPrefix = 'detail_season_';
 const String _tvDetailExtrasHubId = 'detail_extras';
 const String _tvDetailActorsHubId = 'detail_actors';
-const String _tvDetailActorPersonIdRawKey = 'tvDetailActorPersonId';
 
 enum _SyncRuleAction { edit, remove, delete }
 
@@ -4493,7 +4493,7 @@ class _MediaDetailScreenState extends State<MediaDetailScreen>
       thumbPath: actor.thumbPath,
       serverId: metadata.serverId,
       serverName: metadata.serverName,
-      raw: {if (personId != null && personId.isNotEmpty) _tvDetailActorPersonIdRawKey: personId},
+      raw: {if (personId != null && personId.isNotEmpty) PersonPortrait.personIdKey: personId},
     );
   }
 
@@ -4509,7 +4509,7 @@ class _MediaDetailScreenState extends State<MediaDetailScreen>
       return true;
     }
     if (hub.id != _tvDetailActorsHubId) return false;
-    final personId = item.raw?[_tvDetailActorPersonIdRawKey];
+    final personId = item.raw?[PersonPortrait.personIdKey];
     if (personId is String && personId.isNotEmpty) {
       _navigateToActorMedia(
         MediaRole(id: personId, tag: item.displayTitle, role: item.parentTitle, thumbPath: item.thumbPath),
@@ -4953,6 +4953,7 @@ class _MediaDetailScreenState extends State<MediaDetailScreen>
       key: _castStripKey,
       members: [for (final actor in roles) (name: actor.tag, secondary: actor.role, imagePath: actor.thumbPath)],
       imageClient: getServerBoundMediaClient(context),
+      personIdAt: (index) => roles[index].id,
       onNavigateUp: _focusSectionDirectlyAboveCast,
       onNavigateDown: _focusSectionBelowCast,
       onMemberTap: (index) => _navigateToActorMedia(roles[index]),

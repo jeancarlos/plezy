@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:material_symbols_icons/symbols.dart';
 
 import '../focus/card_focus_scope.dart';
 import '../focus/dpad_navigator.dart';
@@ -8,11 +7,10 @@ import '../media/media_server_client.dart';
 import '../services/settings_service.dart';
 import '../theme/mono_tokens.dart';
 import '../utils/grid_size_calculator.dart';
-import '../utils/media_image_helper.dart';
 import '../utils/scroll_utils.dart';
 import 'focus_builders.dart';
 import 'horizontal_scroll_with_arrows.dart';
-import 'optimized_media_image.dart';
+import 'person_portrait.dart';
 
 /// One person in a [CastMemberStrip]: display name, secondary line
 /// (character/role), and an image path — server-relative (resolved through
@@ -32,6 +30,8 @@ class CastMemberStrip extends StatefulWidget {
   /// Resolves server-relative image paths; null when [members] carry
   /// absolute URLs.
   final MediaServerClient? imageClient;
+  final String? Function(int)? personIdAt;
+  final int? Function(int)? tmdbIdAt;
   final void Function(int index)? onMemberTap;
   final VoidCallback? onNavigateUp;
   final VoidCallback? onNavigateDown;
@@ -41,6 +41,8 @@ class CastMemberStrip extends StatefulWidget {
     super.key,
     required this.members,
     this.imageClient,
+    this.personIdAt,
+    this.tmdbIdAt,
     this.onMemberTap,
     this.onNavigateUp,
     this.onNavigateDown,
@@ -208,14 +210,14 @@ class CastMemberStripState extends State<CastMemberStrip> {
                             borderRadius: tokens(context).radiusSm,
                             child: ClipRRect(
                               borderRadius: BorderRadius.circular(tokens(context).radiusSm),
-                              child: OptimizedMediaImage(
+                              child: PersonPortrait(
+                                name: member.name,
+                                personId: widget.personIdAt?.call(index),
+                                tmdbId: widget.tmdbIdAt?.call(index),
                                 client: widget.imageClient,
                                 imagePath: member.imagePath,
                                 width: imageSize,
                                 height: imageSize,
-                                fit: BoxFit.cover,
-                                imageType: ImageType.square,
-                                fallbackIcon: Symbols.person_rounded,
                               ),
                             ),
                           ),

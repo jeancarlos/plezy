@@ -4,8 +4,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:plezy/media/media_kind.dart';
+import 'package:plezy/media/catalog_item_ref.dart';
 import 'package:plezy/media/media_person.dart';
 import 'package:plezy/models/catalog/catalog_item.dart';
+import 'package:plezy/models/catalog/catalog_labels.dart';
 import 'package:plezy/models/catalog/catalog_metadata.dart';
 import 'package:plezy/models/seerr/seerr_session.dart';
 import 'package:plezy/services/catalog/catalog_source.dart';
@@ -93,6 +95,121 @@ MockClient _matrixRow() => MockClient(
 );
 
 void main() {
+  test('only explicit appearances of this actor in this series reach the detail header', () async {
+    final source = _source(
+      MockClient((request) async {
+        if (request.url.path.endsWith('combined_credits')) {
+          return jsonResponse({
+            'id': 31,
+            'cast': [
+              {'id': 496, 'name': 'Family Ties', 'mediaType': 'tv', 'character': 'Ned'},
+            ],
+          });
+        }
+        if (request.url.path.endsWith('recommendations')) return jsonResponse({'results': []});
+        expect(request.url.queryParameters['castPersonId'], '31');
+        return jsonResponse({
+          'id': 496,
+          'name': 'Family Ties',
+          'castAppearance': {
+            'personId': 31,
+            'episodes': [
+              {'season': 2, 'episode': 14},
+              {'season': 1, 'episode': 15},
+              {'season': 1, 'episode': 14},
+              {'season': 1, 'episode': 14},
+              {'season': 2, 'episode': 0},
+              {'season': 0, 'episode': 7},
+            ],
+          },
+        });
+      }),
+    );
+    final item = (await source.filmography(31, 'Tom Hanks')).single;
+    final detail = await source.fetchDetail(item);
+    expect(episodeCreditLabel(detail.appearances), 'S00E07 • S01E14–E15 • S02E14');
+    expect(detail.item.performance?.secondary, 'Ned');
+  });
+
+  test('episode details degrade to regular TV metadata on a stock Seerr server', () async {
+    final source = _source(
+      MockClient((request) async {
+        if (request.url.queryParameters.containsKey('castPersonId')) return jsonResponse({}, status: 400);
+        return jsonResponse({'id': 496, 'name': 'Family Ties'});
+      }),
+    );
+    final result = await source.client.getTvPerformance(496, 31);
+    expect(result.episodes, isEmpty);
+    expect(result.details.displayTitle, 'Family Ties');
+  });
+
+  test('portraits accept only trusted Commons image URLs when TMDB lacks a path', () async {
+    final source = _source(
+      MockClient((request) async {
+        final id = int.parse(request.url.pathSegments.last);
+        return jsonResponse({
+          'id': id,
+          'commonsPortrait': id == 1
+              ? 'https://thumb.wikimedia.org/wikipedia/commons/thumb/x.jpg'
+              : 'https://thumb.wikimedia.org.attacker.invalid/wikipedia/commons/x.jpg',
+        });
+      }),
+    );
+    expect(await source.portrait(tmdbId: 1), endsWith('x.jpg'));
+    expect(await source.portrait(tmdbId: 2), isNull);
+  });
+
+  test('filmography sorts premieres, merges roles and retains them on the detail route', () async {
+    final source = _source(
+      MockClient(
+        (request) async => jsonResponse({
+          'id': 31,
+          'cast': [
+            {'id': 3, 'title': 'No date', 'mediaType': 'movie', 'popularity': 1000},
+            {'id': 1, 'title': 'Film', 'mediaType': 'movie', 'character': 'A'},
+            {'id': 1, 'title': 'Film', 'mediaType': 'movie', 'releaseDate': '2024-02-01', 'character': 'B (voice)'},
+            {'id': 1, 'title': 'Film', 'mediaType': 'movie', 'character': 'A'},
+            {
+              'id': 1,
+              'name': 'Series',
+              'mediaType': 'tv',
+              'firstAirDate': '2024-10-01',
+              'character': 'Ned',
+              'episodeCount': 3,
+            },
+            {'id': 2, 'title': 'Old', 'mediaType': 'movie', 'releaseDate': '1959-06-03'},
+          ],
+        }),
+      ),
+    );
+    final items = await source.filmography(31, 'Tom');
+    expect(items.map((i) => i.title), ['Series', 'Film', 'Old', 'No date']);
+    expect(items[1].performance?.secondary, 'A / B (voice)');
+    final detail = items.first.toMediaItem().catalogItem!.enrichedWith(
+      CatalogItem(source: CatalogSourceId.seerr, kind: MediaKind.show, title: 'Series', ids: CatalogItemIds(tmdb: 1)),
+    );
+    expect(detail.performance?.name, 'Tom');
+    expect(detail.performance?.secondary, 'Ned');
+    expect(detail.performance?.appearances, 3);
+  });
+
+  test('portrait coalesces requests, skips unknown ids and retries a transient error', () async {
+    var requests = 0;
+    final source = _source(
+      MockClient((request) async {
+        requests++;
+        expect(request.url.path, '/api/v1/person/31');
+        if (requests == 1) return jsonResponse({}, status: 500);
+        return jsonResponse({'id': 31, 'profilePath': '/actor.jpg'});
+      }),
+    );
+    expect(await source.portrait(), isNull);
+    expect(await source.portrait(tmdbId: 31), isNull);
+    final photos = await Future.wait([source.portrait(tmdbId: 31), source.portrait(tmdbId: 31)]);
+    expect(photos, everyElement('https://image.tmdb.org/t/p/w300/actor.jpg'));
+    expect(requests, 2);
+  });
+
   test('Seerr supplies only missing person fields for the selected TMDb id', () async {
     final source = _source(
       MockClient((request) async {

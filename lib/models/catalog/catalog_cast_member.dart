@@ -10,10 +10,14 @@ class CatalogCastMember {
   /// Absolute https headshot/portrait URL.
   final String? imageUrl;
 
-  const CatalogCastMember({required this.name, this.tmdbId, this.secondary, this.imageUrl});
+  /// Episodes featuring this person, distinct from the series total.
+  final int? appearances;
+
+  const CatalogCastMember({required this.name, this.tmdbId, this.secondary, this.imageUrl, this.appearances});
 
   Map<String, Object?> toJson() => {
     'name': name,
+    if (appearances != null) 'appearances': appearances,
     if (tmdbId != null) 'tmdbId': tmdbId,
     if (secondary != null) 'secondary': secondary,
     if (imageUrl != null) 'imageUrl': imageUrl,
@@ -25,6 +29,7 @@ class CatalogCastMember {
     return CatalogCastMember(
       tmdbId: json['tmdbId'] as int?,
       name: name,
+      appearances: json['appearances'] as int?,
       secondary: json['secondary'] as String?,
       imageUrl: json['imageUrl'] as String?,
     );

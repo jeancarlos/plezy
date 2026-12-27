@@ -116,7 +116,16 @@ class CatalogDetail {
   /// UI needs to head each shelf.
   final List<CatalogRelation> relations;
 
-  const CatalogDetail({required this.item, this.cast = const [], this.related = const [], this.relations = const []});
+  /// Explicit episode credits for the selected actor, never inferred from a season credit.
+  final List<(int, int)> appearances;
+
+  const CatalogDetail({
+    required this.item,
+    this.appearances = const [],
+    this.cast = const [],
+    this.related = const [],
+    this.relations = const [],
+  });
 }
 
 /// How a group of titles relates to the item they were fetched from.

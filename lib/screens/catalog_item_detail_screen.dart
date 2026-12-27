@@ -131,6 +131,7 @@ class _CatalogItemDetailScreenState extends State<CatalogItemDetailScreen> {
   /// Cast/characters from the item's own source; null while loading (the
   /// section only renders once loaded non-empty).
   List<CatalogCastMember>? _cast;
+  List<(int, int)> _appearances = const [];
 
   /// "More like this" from the item's own source; null while loading (the
   /// row only renders once loaded non-empty).
@@ -348,6 +349,7 @@ class _CatalogItemDetailScreenState extends State<CatalogItemDetailScreen> {
         setState(() {
           _detailItem = detail.item;
           _cast = detail.cast;
+          _appearances = detail.appearances;
           _related = detail.related;
           _relationEntries = relationEntries;
         });
@@ -1229,6 +1231,7 @@ class _CatalogItemDetailScreenState extends State<CatalogItemDetailScreen> {
         const SizedBox(height: 4),
         CastMemberStrip(
           key: _castStripKey,
+          tmdbIdAt: _item.source == CatalogSourceId.seerr ? (index) => cast[index].tmdbId : null,
           onMemberTap:
               _item.source == CatalogSourceId.seerr && context.read<CatalogSourcesProvider>().seerrSource != null
               ? (index) {
@@ -1496,6 +1499,26 @@ class _CatalogItemDetailScreenState extends State<CatalogItemDetailScreen> {
                                           maxLines: 3,
                                           overflow: .ellipsis,
                                         ),
+                                        if (item.performance case final actor?) ...[
+                                          const SizedBox(height: 8),
+                                          Text(
+                                            [
+                                              actor.name,
+                                              ?performanceRole(actor),
+                                              if (actor.appearances case final count?) t.explore.episodeCount(n: count),
+                                            ].join(' • '),
+                                            style: theme.textTheme.titleMedium,
+                                          ),
+                                        ],
+                                        if (_appearances.isNotEmpty) ...[
+                                          const SizedBox(height: 6),
+                                          Text(
+                                            episodeCreditLabel(_appearances),
+                                            style: theme.textTheme.bodyLarge?.copyWith(
+                                              color: theme.colorScheme.primary,
+                                            ),
+                                          ),
+                                        ],
                                         if (_metaLine.isNotEmpty) ...[
                                           const SizedBox(height: 8),
                                           Text(

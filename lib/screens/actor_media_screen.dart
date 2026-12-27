@@ -1,12 +1,12 @@
 import 'dart:async';
 import 'package:provider/provider.dart';
 import '../providers/catalog_sources_provider.dart';
+import '../services/catalog/seerr_catalog_source.dart';
 import '../utils/filmography.dart';
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../media/ids.dart';
-import 'package:material_symbols_icons/symbols.dart';
 import '../media/library_query.dart';
 import '../media/media_backend.dart';
 import '../media/media_item.dart';
@@ -21,7 +21,7 @@ import '../utils/media_server_http_client.dart';
 import '../utils/provider_extensions.dart';
 import '../widgets/collapsible_text.dart';
 import '../widgets/desktop_app_bar.dart';
-import '../widgets/optimized_media_image.dart';
+import '../widgets/person_portrait.dart';
 import '../utils/media_image_helper.dart';
 import '../i18n/app_locale_utils.dart';
 import '../i18n/strings.g.dart';
@@ -73,7 +73,8 @@ class _ActorMediaScreenState extends BaseMediaListDetailScreen<ActorMediaScreen>
 
   final AbortController _detailsAbort = AbortController();
   late final FocusNode _biographyFocusNode = FocusNode(debugLabel: 'person_biography');
-  String? _seerrPhoto;
+  SeerrCatalogSource? _extraSource;
+  ({MediaPersonDetails details, String? photo})? _extra;
   MediaPersonDetails _details = MediaPersonDetails.empty;
 
   /// Whether the biography is truncated, so D-pad focus has a reason to stop
@@ -129,14 +130,14 @@ class _ActorMediaScreenState extends BaseMediaListDetailScreen<ActorMediaScreen>
       final details = widget.initialDetails ?? await client.fetchPersonDetails(widget.personId, abort: _detailsAbort);
       if (!mounted || details.isEmpty) return;
       setState(() => _details = details);
-      if ((details.tmdbId ?? 0) <= 0 || (details.biography != null && widget.actorThumb != null)) return;
+      if ((details.tmdbId ?? 0) <= 0) return;
       final source = context.read<CatalogSourcesProvider?>()?.seerrSource;
       if (source == null) return;
       final extra = await source.supplementPerson(details);
       if (!mounted || source != context.read<CatalogSourcesProvider?>()?.seerrSource) return;
       setState(() {
-        _details = extra.details;
-        _seerrPhoto = extra.photo;
+        _extraSource = source;
+        _extra = extra;
       });
     } catch (error, stackTrace) {
       if (_detailsAbort.isAborted) return;
@@ -146,8 +147,7 @@ class _ActorMediaScreenState extends BaseMediaListDetailScreen<ActorMediaScreen>
 
   /// Born, died, and birthplace rows; the age goes with the death date for
   /// someone who has died, and with the birth date otherwise.
-  List<({String label, String value})> _personFacts() {
-    final details = _details;
+  List<({String label, String value})> _personFacts(MediaPersonDetails details) {
     final locale = LocaleSettings.currentLocale.intlLocaleName;
     String format(DateTime date) => DateFormat.yMMMMd(locale).format(date);
     final age = details.ageOn(DateTime.now());
@@ -206,8 +206,10 @@ class _ActorMediaScreenState extends BaseMediaListDetailScreen<ActorMediaScreen>
   Widget _buildActorHeader() {
     final theme = Theme.of(context);
     final mutedColor = theme.colorScheme.onSurfaceVariant;
-    final facts = _personFacts();
-    final biography = _details.biography;
+    final extra = context.read<CatalogSourcesProvider?>()?.seerrSource == _extraSource ? _extra : null;
+    final details = extra?.details ?? _details;
+    final facts = _personFacts(details);
+    final biography = details.biography;
     return SliverToBoxAdapter(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -218,14 +220,14 @@ class _ActorMediaScreenState extends BaseMediaListDetailScreen<ActorMediaScreen>
               children: [
                 ClipRRect(
                   borderRadius: BorderRadius.circular(40),
-                  child: OptimizedMediaImage(
+                  child: PersonPortrait(
+                    name: widget.actorName,
+                    tmdbId: _details.tmdbId,
                     client: _mediaClientOrNull,
-                    imagePath: widget.actorThumb ?? _seerrPhoto,
+                    imagePath: widget.actorThumb ?? extra?.photo,
                     width: 80,
                     height: 80,
-                    fit: BoxFit.cover,
                     imageType: ImageType.avatar,
-                    fallbackIcon: Symbols.person_rounded,
                   ),
                 ),
                 const SizedBox(width: 16),

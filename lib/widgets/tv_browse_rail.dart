@@ -23,7 +23,6 @@ import '../services/device_performance.dart';
 import '../services/settings_service.dart';
 import '../theme/mono_tokens.dart';
 import '../utils/layout_constants.dart';
-import '../utils/media_image_helper.dart';
 import '../utils/media_navigation_helper.dart';
 import '../utils/provider_extensions.dart';
 import 'animated_dim_scrim.dart';
@@ -35,7 +34,7 @@ import 'horizontal_scroll_with_arrows.dart';
 import 'listenable_selector.dart';
 import 'media_card.dart';
 import 'media_context_menu.dart';
-import 'optimized_media_image.dart';
+import 'person_portrait.dart';
 import 'rasterized_gradient.dart';
 import 'settings_builder.dart';
 import 'sliver_child_memo.dart';
@@ -1936,14 +1935,13 @@ class TvBrowseRailState extends State<TvBrowseRail> with TickerProviderStateMixi
             child: Stack(
               fit: StackFit.expand,
               children: [
-                OptimizedMediaImage(
-                  client: context.tryGetMediaClientWithFallback(serverIdOrNull(item.serverId)),
+                PersonPortrait(
+                  name: item.displayTitle,
+                  personId: item.raw?[PersonPortrait.personIdKey] as String?,
+                  client: context.tryGetMediaClientForServer(serverIdOrNull(item.serverId)),
                   imagePath: item.thumbPath,
                   width: cardWidth,
                   height: imageSize,
-                  fit: BoxFit.cover,
-                  imageType: ImageType.square,
-                  fallbackIcon: Symbols.person_rounded,
                   artworkDim: artworkDim,
                 ),
                 RasterizedGradient(
@@ -2004,14 +2002,13 @@ class TvBrowseRailState extends State<TvBrowseRail> with TickerProviderStateMixi
               borderRadius: tokens(context).radiusSm,
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(tokens(context).radiusSm),
-                child: OptimizedMediaImage(
-                  client: context.tryGetMediaClientWithFallback(serverIdOrNull(item.serverId)),
+                child: PersonPortrait(
+                  name: item.displayTitle,
+                  personId: item.raw?[PersonPortrait.personIdKey] as String?,
+                  client: context.tryGetMediaClientForServer(serverIdOrNull(item.serverId)),
                   imagePath: item.thumbPath,
                   width: imageSize,
                   height: imageSize,
-                  fit: BoxFit.cover,
-                  imageType: ImageType.square,
-                  fallbackIcon: Symbols.person_rounded,
                   artworkDim: artworkDim,
                 ),
               ),

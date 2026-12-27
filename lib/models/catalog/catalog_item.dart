@@ -326,6 +326,9 @@ class CatalogItem {
   /// its lazy cast call; null means "not known yet", not "no cast".
   final List<CatalogCastMember>? cast;
 
+  /// Role of the selected person when entering from a filmography.
+  final CatalogCastMember? performance;
+
   const CatalogItem({
     required this.source,
     required this.kind,
@@ -381,6 +384,7 @@ class CatalogItem {
     this.recommendationPercent,
     this.background,
     this.cast,
+    this.performance,
     this.unairedEpisodeCount,
     this.recommenders,
   });
@@ -458,6 +462,7 @@ class CatalogItem {
     recommendationPercent: recommendationPercent ?? detail.recommendationPercent,
     background: detail.background ?? background,
     cast: detail.cast ?? cast,
+    performance: performance ?? detail.performance,
     recommenders: recommenders ?? detail.recommenders,
   );
 
@@ -557,6 +562,7 @@ class CatalogItem {
     if (recommendationCount != null) 'recommendationCount': recommendationCount,
     if (recommendationPercent != null) 'recommendationPercent': recommendationPercent,
     if (background != null) 'background': background,
+    if (performance != null) 'performance': performance!.toJson(),
     if (cast != null) 'cast': [for (final c in cast!) c.toJson()],
   };
 
@@ -625,6 +631,7 @@ class CatalogItem {
     unairedEpisodeCount: json['unairedEpisodeCount'] as int?,
     recommenders: decodeCatalogList(json['recommenders'], CatalogRecommender.fromJson),
     background: json['background'] as String?,
+    performance: _decodeObject(json['performance'], CatalogCastMember.fromJson),
     cast: decodeCatalogList(json['cast'], CatalogCastMember.fromJson),
   );
 }
