@@ -732,9 +732,9 @@ mixin _JellyfinPlaybackMethods on _JellyfinClientInternals {
         for (final stream in streams.whereType<Map<String, dynamic>>())
           if (stream case {
             'Type': 'Subtitle',
-            'Index': int index,
+            'Index': final int index,
             'IsExternal': true,
-            'Codec': String codec,
+            'Codec': final String codec,
           } when index >= 0 && !duplicates.contains(index) && CodecUtils.isTextSubtitleCodec(codec))
             {...stream, 'DeliveryUrl': null},
       ],
