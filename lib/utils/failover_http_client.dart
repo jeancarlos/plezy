@@ -111,6 +111,7 @@ class FailoverHttpClient extends MediaServerHttpClient {
     Map<String, String>? headers,
     Duration? timeout,
     AbortController? abort,
+    bool followRedirects = true,
     bool allowEndpointFailover = true,
     bool retryTimeoutInPlace = false,
   }) => _sendWithFailover(
@@ -118,7 +119,14 @@ class FailoverHttpClient extends MediaServerHttpClient {
     allowEndpointFailover: allowEndpointFailover,
     retryTimeoutInPlace: retryTimeoutInPlace,
     abort: abort,
-    send: () => super.get(path, queryParameters: queryParameters, headers: headers, timeout: timeout, abort: abort),
+    send: () => super.get(
+      path,
+      queryParameters: queryParameters,
+      headers: headers,
+      timeout: timeout,
+      abort: abort,
+      followRedirects: followRedirects,
+    ),
   );
 
   /// POSTs fail fast by default (see the class doc); only replay-safe POSTs
@@ -131,6 +139,7 @@ class FailoverHttpClient extends MediaServerHttpClient {
     Object? body,
     Duration? timeout,
     AbortController? abort,
+    bool followRedirects = true,
     bool allowEndpointFailover = false,
   }) => _sendWithFailover(
     verb: 'POST',
@@ -143,6 +152,7 @@ class FailoverHttpClient extends MediaServerHttpClient {
       body: body,
       timeout: timeout,
       abort: abort,
+      followRedirects: followRedirects,
     ),
   );
 

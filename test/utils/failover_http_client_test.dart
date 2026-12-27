@@ -65,6 +65,20 @@ void main() {
     return (client: client, switches: switches, exhausted: exhausted, requests: requests);
   }
 
+  test('GET and POST follow redirects by default', () async {
+    final flags = <bool>[];
+    final h = build(
+      handler: (request, _) async {
+        flags.add(request.followRedirects);
+        return ok();
+      },
+    );
+
+    await h.client.get('/path');
+    await h.client.post('/path');
+    expect(flags, [true, true]);
+  });
+
   test('validated transient failover switches once and persists the winner', () async {
     final validations = <String>[];
     final h = build(

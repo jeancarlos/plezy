@@ -122,7 +122,16 @@ class MediaServerHttpClient {
     Map<String, String>? headers,
     Duration? timeout,
     AbortController? abort,
-  }) => _send('GET', path, queryParameters: queryParameters, headers: headers, timeout: timeout, abort: abort);
+    bool followRedirects = true,
+  }) => _send(
+    'GET',
+    path,
+    queryParameters: queryParameters,
+    headers: headers,
+    timeout: timeout,
+    abort: abort,
+    followRedirects: followRedirects,
+  );
 
   Future<MediaServerResponse> post(
     String path, {
@@ -131,6 +140,7 @@ class MediaServerHttpClient {
     Object? body,
     Duration? timeout,
     AbortController? abort,
+    bool followRedirects = true,
   }) => _send(
     'POST',
     path,
@@ -139,6 +149,7 @@ class MediaServerHttpClient {
     body: body,
     timeout: timeout,
     abort: abort,
+    followRedirects: followRedirects,
   );
 
   Future<MediaServerResponse> put(
@@ -315,6 +326,7 @@ class MediaServerHttpClient {
     Object? body,
     Duration? timeout,
     AbortController? abort,
+    bool followRedirects = true,
   }) {
     return _perform<MediaServerResponse>(
       method,
@@ -324,6 +336,7 @@ class MediaServerHttpClient {
       body: body,
       timeout: timeout,
       abort: abort,
+      followRedirects: followRedirects,
       consume: (streamed, scope) async {
         final effectiveUri = switch (streamed) {
           http.BaseResponseWithUrl(:final url) => url,
@@ -371,6 +384,7 @@ class MediaServerHttpClient {
     Object? body,
     Duration? timeout,
     AbortController? abort,
+    bool followRedirects = true,
     Future<void> Function()? onError,
     required Future<T> Function(http.StreamedResponse streamed, _RequestScope scope) consume,
   }) async {
@@ -384,6 +398,7 @@ class MediaServerHttpClient {
     final requestAbort = AbortController();
     _activeAborts.add(requestAbort);
     final request = http.AbortableRequest(method, uri, abortTrigger: _abortTrigger(requestAbort, abort));
+    request.followRedirects = followRedirects;
     request.headers.addAll({...defaultHeaders, ...?headers});
     _setBody(request, body);
 

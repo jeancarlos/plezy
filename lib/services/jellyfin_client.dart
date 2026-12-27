@@ -39,6 +39,7 @@ import '../media/server_capabilities.dart';
 import '../models/audio_quality_preset.dart';
 import '../models/jellyfin/jellyfin_account_preferences.dart';
 import '../models/jellyfin/jellyfin_display_preferences.dart';
+import '../models/jellyfin/jellyfin_subtitle_operation.dart';
 import '../models/livetv_capture_buffer.dart';
 import '../models/livetv_channel.dart';
 import '../models/livetv_program.dart';
@@ -92,6 +93,7 @@ part 'jellyfin_client/parts/account_preferences.dart';
 part 'jellyfin_client/parts/browse.dart';
 part 'jellyfin_client/parts/music.dart';
 part 'jellyfin_client/parts/playback.dart';
+part 'jellyfin_client/parts/subtitles.dart';
 part 'jellyfin_client/parts/watch_state.dart';
 part 'jellyfin_client/parts/playlists.dart';
 part 'jellyfin_client/parts/collections.dart';
@@ -272,6 +274,7 @@ class JellyfinClient
         _JellyfinBrowseMethods,
         _JellyfinMusicMethods,
         _JellyfinPlaybackMethods,
+        _JellyfinSubtitleMethods,
         _JellyfinWatchStateMethods,
         _JellyfinPlaylistMethods,
         _JellyfinCollectionMethods,
