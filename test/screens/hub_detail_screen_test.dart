@@ -12,7 +12,13 @@ import 'package:plezy/media/media_backend.dart';
 import 'package:plezy/media/media_hub.dart';
 import 'package:plezy/media/media_item.dart';
 import 'package:plezy/media/media_kind.dart';
+import 'package:plezy/media/media_person.dart';
 import 'package:plezy/media/media_server_client.dart';
+import 'package:plezy/models/catalog/catalog_item.dart';
+import 'package:plezy/providers/catalog_sources_provider.dart';
+import 'package:plezy/screens/actor_media_screen.dart';
+import 'package:plezy/services/catalog/seerr_catalog_source.dart';
+import 'package:plezy/utils/media_navigation_helper.dart';
 import 'package:plezy/media/media_sort.dart';
 import 'package:plezy/media/server_capabilities.dart';
 import 'package:plezy/providers/multi_server_provider.dart';
@@ -41,6 +47,48 @@ void main() {
     SettingsService.resetForTesting();
     LocaleSettings.setLocaleSync(AppLocale.en);
   });
+
+  for (final connected in [true, false]) {
+    for (final tmdbId in <int?>[31, null]) {
+      testWidgets('person tap with Seerr=$connected and TMDB=$tmdbId opens exactly one route', (tester) async {
+        final harness = await _createHarness([], backend: MediaBackend.jellyfin);
+        harness.client.person = MediaPersonDetails(tmdbId: tmdbId);
+        final source = _Credits();
+        final sources = _Sources(connected ? source : null);
+        addTearDown(sources.dispose);
+        await tester.pumpWidget(
+          ChangeNotifierProvider<CatalogSourcesProvider>.value(
+            value: sources,
+            child: harness.wrap(
+              Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => navigateToPersonMedia(
+                    context,
+                    personId: 'jf-person',
+                    name: 'Jane',
+                    serverId: 'server_1',
+                    backend: MediaBackend.jellyfin,
+                  ),
+                  child: const Text('Cast'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Cast'));
+        await tester.pumpAndSettle();
+        final direct = connected && tmdbId != null;
+        expect(source.requests, direct ? [31] : isEmpty);
+        expect(harness.client.personPages, direct ? 0 : 1);
+        expect(find.byType(HubDetailScreen), direct ? findsOneWidget : findsNothing);
+        expect(find.byType(ActorMediaScreen), direct ? findsNothing : findsOneWidget);
+        final page = direct ? find.byType(HubDetailScreen) : find.byType(ActorMediaScreen);
+        Navigator.of(tester.element(page)).pop();
+        await tester.pumpAndSettle();
+        expect(find.text('Cast'), findsOneWidget);
+      });
+    }
+  }
 
   testWidgets('D-pad focuses the first credit after an empty hub loads', (tester) async {
     final items = [_titled('z', 'Zulu')];
@@ -621,6 +669,22 @@ class _RecordingLogOutput extends LogOutput {
   void output(OutputEvent event) => levels.add(event.level);
 }
 
+class _Sources extends CatalogSourcesProvider {
+  _Sources(this.seerrSource);
+  @override
+  final SeerrCatalogSource? seerrSource;
+}
+
+class _Credits extends Fake implements SeerrCatalogSource {
+  final requests = <int>[];
+
+  @override
+  Future<List<CatalogItem>> filmography(int personId) async {
+    requests.add(personId);
+    return [];
+  }
+}
+
 class _PagedHubClient implements MediaServerClient {
   _PagedHubClient(this.items, {required this.backend});
 
@@ -628,6 +692,23 @@ class _PagedHubClient implements MediaServerClient {
   final List<int?> requestedStarts = [];
   final List<int?> requestedSizes = [];
   int fullHubRequests = 0;
+  MediaPersonDetails person = MediaPersonDetails.empty;
+  int personPages = 0;
+
+  @override
+  Future<MediaPersonDetails> fetchPersonDetails(String personId, {AbortController? abort}) async => person;
+
+  @override
+  Future<LibraryPage<MediaItem>> fetchPersonMediaPage(
+    String personId, {
+    int? start,
+    int? size,
+    AbortController? abort,
+  }) async {
+    personPages++;
+    return fakeLibraryPage(items);
+  }
+
   List<MediaSort> sortOptions = const [];
 
   /// While set, page responses wait on it, so a test decides when a page lands.

@@ -37,6 +37,7 @@ import 'focusable_detail_screen_mixin.dart';
 /// Screen to display full content of a recommendation hub
 class HubDetailScreen extends StatefulWidget {
   final MediaHub hub;
+  final WidgetBuilder? personPage;
   final Future<List<MediaItem>> Function()? loadItems;
   final bool isInContinueWatching;
   final bool usesContinueWatchingAction;
@@ -45,6 +46,7 @@ class HubDetailScreen extends StatefulWidget {
   const HubDetailScreen({
     super.key,
     required this.hub,
+    this.personPage,
     this.loadItems,
     this.isInContinueWatching = false,
     bool? usesContinueWatchingAction,
@@ -88,6 +90,12 @@ class _HubDetailScreenState extends State<HubDetailScreen>
   @override
   List<FocusableAction> getAppBarActions() {
     return [
+      if (widget.personPage case final page?)
+        FocusableAction(
+          icon: Symbols.person_rounded,
+          tooltip: t.mediaMenu.viewDetails,
+          onPressed: () => Navigator.of(context).push<void>(MaterialPageRoute(builder: page)),
+        ),
       FocusableAction(icon: Symbols.swap_vert_rounded, tooltip: t.libraries.sort, onPressed: _showSortBottomSheet),
     ];
   }

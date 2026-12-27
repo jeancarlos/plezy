@@ -8,7 +8,9 @@ import '../media/media_item.dart';
 import '../media/media_item_merge.dart';
 import '../media/media_item_types.dart';
 import '../media/media_kind.dart';
+import '../media/media_person.dart';
 import '../media/media_playlist.dart';
+import '../providers/catalog_sources_provider.dart';
 import '../providers/discover_provider.dart';
 import '../screens/actor_media_screen.dart';
 import '../screens/collection_detail_screen.dart';
@@ -19,7 +21,9 @@ import '../services/settings_service.dart';
 import '../utils/global_key_utils.dart';
 import 'catalog_navigation_helper.dart';
 import 'dialogs.dart';
+import 'filmography.dart';
 import 'formatters.dart';
+import 'provider_extensions.dart';
 import 'music_navigation.dart';
 import 'plex_library_section_utils.dart';
 import 'video_player_navigation.dart';
@@ -341,10 +345,8 @@ Future<MediaNavigationResult> navigateToMediaItemDetails(
   return MediaNavigationResult.navigated;
 }
 
-/// Opens [ActorMediaScreen] — the filmography of the person [personId] on
-/// [serverId]. [personId] is the id `MediaServerClient.fetchPersonMediaPage`
-/// takes; [characterName] is the role shown under the name when the person was
-/// reached from a title's cast.
+/// Cast and people search share a single route. Resolve the server's person
+/// id before choosing the Seerr grid or the local filmography.
 Future<void> navigateToPersonMedia(
   BuildContext context, {
   required String personId,
@@ -355,18 +357,49 @@ Future<void> navigateToPersonMedia(
   String? serverName,
   required MediaBackend backend,
 }) async {
+  Widget localPage({MediaPersonDetails? details, bool fromFilmography = false}) => ActorMediaScreen(
+    actorName: name,
+    personId: personId,
+    actorThumb: thumbPath,
+    characterName: characterName,
+    serverId: serverId,
+    serverName: serverName,
+    backend: backend,
+    fromFilmography: fromFilmography,
+    initialDetails: details,
+  );
+
+  final source = context.read<CatalogSourcesProvider?>()?.seerrSource;
+  final client = source == null || backend == MediaBackend.plex
+      ? null
+      : context.tryGetMediaClientForServer(ServerId(serverId));
+  // Start once, on the first build, so Back cancels navigation even while
+  // the server is still resolving the person.
+  late final lookup = Future.sync(() => client!.fetchPersonDetails(personId)).timeout(const Duration(seconds: 8));
   await Navigator.push<void>(
     context,
     MaterialPageRoute(
-      builder: (_) => ActorMediaScreen(
-        actorName: name,
-        personId: personId,
-        actorThumb: thumbPath,
-        characterName: characterName,
-        serverId: serverId,
-        serverName: serverName,
-        backend: backend,
-      ),
+      builder: (_) {
+        if (client == null || source == null) return localPage();
+        return FutureBuilder<MediaPersonDetails>(
+          future: lookup,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const Scaffold(body: Center(child: CircularProgressIndicator()));
+            }
+            final details = snapshot.data ?? MediaPersonDetails.empty;
+            final id = details.tmdbId;
+            if (id == null || id <= 0) return localPage(details: details);
+            return seerrFilmography(
+              context,
+              source,
+              id,
+              name,
+              personPage: (_) => localPage(details: details, fromFilmography: true),
+            );
+          },
+        );
+      },
     ),
   );
 }

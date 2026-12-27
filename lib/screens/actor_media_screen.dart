@@ -33,6 +33,8 @@ import '../focus/focusable_action_bar.dart';
 /// Screen to browse all media featuring a specific actor.
 class ActorMediaScreen extends StatefulWidget {
   final String actorName;
+  final bool fromFilmography;
+  final MediaPersonDetails? initialDetails;
   final String personId;
   final String? actorThumb;
   final String? characterName;
@@ -43,6 +45,8 @@ class ActorMediaScreen extends StatefulWidget {
   const ActorMediaScreen({
     super.key,
     required this.actorName,
+    this.fromFilmography = false,
+    this.initialDetails,
     required this.personId,
     this.actorThumb,
     this.characterName,
@@ -122,7 +126,7 @@ class _ActorMediaScreenState extends BaseMediaListDetailScreen<ActorMediaScreen>
     final client = _mediaClientOrNull;
     if (client == null) return;
     try {
-      final details = await client.fetchPersonDetails(widget.personId, abort: _detailsAbort);
+      final details = widget.initialDetails ?? await client.fetchPersonDetails(widget.personId, abort: _detailsAbort);
       if (!mounted || details.isEmpty) return;
       setState(() => _details = details);
       if ((details.tmdbId ?? 0) <= 0 || (details.biography != null && widget.actorThumb != null)) return;
@@ -192,7 +196,9 @@ class _ActorMediaScreenState extends BaseMediaListDetailScreen<ActorMediaScreen>
       FocusableAction(
         tooltip: filmographyLabel(context),
         child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Text(filmographyLabel(context))),
-        onPressed: () => openFilmography(context, id, widget.actorName),
+        onPressed: widget.fromFilmography
+            ? () => Navigator.of(context).pop()
+            : () => openFilmography(context, id, widget.actorName),
       ),
     ];
   }
