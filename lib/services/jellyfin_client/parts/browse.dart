@@ -1849,7 +1849,7 @@ mixin _JellyfinBrowseMethods on _JellyfinClientInternals {
     if (isOfflineMode) return MediaPersonDetails.empty;
     final response = await _http.get(
       '/Users/${_segment(connection.userId)}/Items/${_segment(personId)}',
-      queryParameters: {'Fields': 'Overview,ProductionLocations'},
+      queryParameters: {'Fields': 'Overview,ProductionLocations,ProviderIds'},
       abort: abort,
     );
     throwIfHttpError(response);

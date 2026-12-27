@@ -164,7 +164,8 @@ class _HubDetailScreenState extends State<HubDetailScreen>
   /// Catalog hubs (Explore View All) hold synthesized items with no library
   /// timestamps, so a Date Added sort would silently no-op — offer only the
   /// fields those items carry.
-  bool get _isCatalogHub => widget.hub.items.firstOrNull?.isCatalogItem ?? false;
+  bool get _isCatalogHub =>
+      widget.hub.id.startsWith('explore:seerr:person:') || (widget.hub.items.firstOrNull?.isCatalogItem ?? false);
 
   List<MediaSort> _getDefaultSortOptions() {
     return [
@@ -326,6 +327,7 @@ class _HubDetailScreenState extends State<HubDetailScreen>
       });
 
       if (!mounted || !applied || !initialPageApplied) return;
+      final focusOnLoad = !hasItems && !isAppBarFocused && items.isNotEmpty;
       setState(() {
         _items = List.of(items);
         _filteredItems = List.of(items);
@@ -333,6 +335,7 @@ class _HubDetailScreenState extends State<HubDetailScreen>
       });
 
       _applySort();
+      if (focusOnLoad) autoFocusFirstItemAfterLoad();
       if (!usesCustomLoader && !_usesPaginatedLoader && client != null && loadedCount < totalCount) {
         _replaceContinuationItems = !client.backend.usesMediaBrowserApi;
         if (_replaceContinuationItems) {

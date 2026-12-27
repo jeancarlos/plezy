@@ -163,6 +163,37 @@ class SeerrClient {
     return _parseMediaPage(data, null);
   }
 
+  Future<Map<String, dynamic>> getPerson(int id) async {
+    if (id <= 0) throw ArgumentError.value(id, 'id');
+    final data = await _request('GET', '/person/$id', query: {'language': _language});
+    if (data is! Map<String, dynamic> || data['id'] != id || data['adult'] == true) {
+      throw const FormatException('Invalid Seerr person');
+    }
+    return data;
+  }
+
+  /// Acting credits only. Multiple characters may point to the same film.
+  Future<SeerrPage<SeerrMedia>> getPersonCredits(int id) async {
+    if (id <= 0) throw ArgumentError.value(id, 'id');
+    final data = await _request('GET', '/person/$id/combined_credits', query: {'language': _language});
+    if (data is! Map || data['id'] != id || data['cast'] is! List) {
+      throw const FormatException('Invalid Seerr credits');
+    }
+    final seen = <(String, int)>{};
+    final items = <SeerrMedia>[];
+    for (final entry in (data['cast'] as List).whereType<Map<String, dynamic>>()) {
+      final kind = entry['mediaType'];
+      final key = entry['id'];
+      if (kind is! String || (kind != 'movie' && kind != 'tv') || key is! int || key <= 0 || entry['adult'] == true) {
+        continue;
+      }
+      final item = SeerrMedia.fromJson(entry);
+      if (item.displayTitle.isNotEmpty && seen.add((kind, key))) items.add(item);
+    }
+    items.sort((a, b) => (b.popularity ?? 0).compareTo(a.popularity ?? 0));
+    return SeerrPage(items: items, hasMore: false);
+  }
+
   /// TMDB "more like this" for a title; items lack `mediaType` like the
   /// single-type discover endpoints.
   Future<SeerrPage<SeerrMedia>> getMovieRecommendations(int tmdbId, {int page = 1}) =>

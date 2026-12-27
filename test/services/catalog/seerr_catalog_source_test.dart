@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:plezy/media/media_kind.dart';
+import 'package:plezy/media/media_person.dart';
 import 'package:plezy/models/catalog/catalog_item.dart';
 import 'package:plezy/models/catalog/catalog_metadata.dart';
 import 'package:plezy/models/seerr/seerr_session.dart';
@@ -92,6 +93,28 @@ MockClient _matrixRow() => MockClient(
 );
 
 void main() {
+  test('Seerr supplies only missing person fields for the selected TMDb id', () async {
+    final source = _source(
+      MockClient((request) async {
+        expect(request.method, 'GET');
+        return jsonResponse({
+          'id': 31,
+          'biography': 'Remote',
+          'birthday': '1956-07-09',
+          'profilePath': '/portrait.jpg',
+          'placeOfBirth': 'Concord',
+        });
+      }),
+    );
+    const local = MediaPersonDetails(tmdbId: 31, biography: 'Local');
+    final result = await source.supplementPerson(local);
+    expect(result.details.biography, 'Local');
+    expect(result.details.birthDate, DateTime.utc(1956, 7, 9));
+    expect(result.details.birthPlace, 'Concord');
+    expect(result.photo, endsWith('/w300/portrait.jpg'));
+    await expectLater(source.supplementPerson(const MediaPersonDetails(tmdbId: 32)), throwsFormatException);
+  });
+
   group('SeerrCatalogSource', () {
     test('trending maps row metadata, total results, and the responsive TMDB image ladders', () async {
       final source = _source(

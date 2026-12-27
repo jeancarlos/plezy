@@ -61,6 +61,36 @@ MockClient _loginMock(String loginPath, {Map<String, dynamic>? loginBody, void F
     });
 
 void main() {
+  test('filmography keeps separate movie and TV ids, excluding adult titles, crew and duplicate roles', () async {
+    final client = SeerrClient(
+      _session(),
+      onSessionInvalidated: () => fail('invalid session'),
+      httpClient: MockClient((request) async {
+        expect(request.method, 'GET');
+        expect(request.url.path, matches(r'^/api/v1/person/3[12]/combined_credits$'));
+        expect(request.url.queryParameters['language'], isNotEmpty);
+        return _json({
+          'id': 31,
+          'cast': [
+            {'id': 13, 'title': 'Film', 'mediaType': 'movie', 'popularity': 3.0},
+            {'id': 13, 'title': 'Other role', 'mediaType': 'movie'},
+            {'id': 13, 'name': 'TV', 'mediaType': 'tv'},
+            {'id': 14, 'title': 'Excluded', 'mediaType': 'movie', 'adult': true},
+            {'name': 'Unknown'},
+            null,
+          ],
+          'crew': [
+            {'id': 3, 'name': 'Crew', 'mediaType': 'tv'},
+          ],
+        });
+      }),
+    );
+    addTearDown(client.dispose);
+    expect((await client.getPersonCredits(31)).items.map((i) => i.displayTitle), ['Film', 'TV']);
+    await expectLater(client.getPersonCredits(0), throwsArgumentError);
+    await expectLater(client.getPersonCredits(32), throwsFormatException);
+  });
+
   group('SeerrHttpClient', () {
     test('normalizes trailing slashes off the base URL', () {
       expect(SeerrHttpClient.normalizeBaseUrl(' https://seerr.example.com// '), 'https://seerr.example.com');

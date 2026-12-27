@@ -11,6 +11,32 @@ import 'package:plezy/services/settings_service.dart' show EpisodePosterMode;
 const _serverId = 'jf-machine-1';
 
 void main() {
+  test('TMDb person id alone can open the filmography without biography', () {
+    final person = JellyfinMappers.personDetails({
+      'ProviderIds': {'Tmdb': '31'},
+    });
+    expect(person.tmdbId, 31);
+    expect(
+      JellyfinMappers.personDetails({
+        'ProviderIds': {'TMDB': '31'},
+      }).tmdbId,
+      31,
+    );
+    expect(
+      JellyfinMappers.personDetails({
+        'ProviderIds': {'Tmdb': '-1'},
+      }).tmdbId,
+      isNull,
+    );
+    expect(person.isEmpty, isFalse);
+    expect(
+      JellyfinMappers.personDetails({
+        'ProviderIds': {'Imdb': 'nm0000158'},
+      }).tmdbId,
+      isNull,
+    );
+  });
+
   group('JellyfinMappers.mediaItem', () {
     test('maps a movie with watch state, ratings, genres, and people', () {
       final json = {

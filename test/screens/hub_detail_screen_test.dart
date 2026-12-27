@@ -42,6 +42,25 @@ void main() {
     LocaleSettings.setLocaleSync(AppLocale.en);
   });
 
+  testWidgets('D-pad focuses the first credit after an empty hub loads', (tester) async {
+    final items = [_titled('z', 'Zulu')];
+    final harness = await _createHarness(items, backend: MediaBackend.jellyfin);
+    final result = Completer<List<MediaItem>>();
+    await tester.pumpWidget(
+      harness.wrap(
+        HubDetailScreen(
+          hub: const MediaHub(id: 'explore:seerr:person:31', title: 'Cast', type: 'mixed', items: [], more: true),
+          loadItems: () => result.future,
+        ),
+      ),
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+    result.complete(items);
+    await tester.pumpAndSettle();
+    expect(_cardFor(tester, 'Zulu').focusNode!.hasPrimaryFocus, isTrue);
+  });
+
   testWidgets('Jellyfin hub advances by raw page size after screen filtering', (tester) async {
     final items = List.generate(
       205,

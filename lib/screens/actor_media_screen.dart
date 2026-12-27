@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'package:provider/provider.dart';
+import '../providers/catalog_sources_provider.dart';
+import '../utils/filmography.dart';
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -66,6 +69,7 @@ class _ActorMediaScreenState extends BaseMediaListDetailScreen<ActorMediaScreen>
 
   final AbortController _detailsAbort = AbortController();
   late final FocusNode _biographyFocusNode = FocusNode(debugLabel: 'person_biography');
+  String? _seerrPhoto;
   MediaPersonDetails _details = MediaPersonDetails.empty;
 
   /// Whether the biography is truncated, so D-pad focus has a reason to stop
@@ -121,6 +125,15 @@ class _ActorMediaScreenState extends BaseMediaListDetailScreen<ActorMediaScreen>
       final details = await client.fetchPersonDetails(widget.personId, abort: _detailsAbort);
       if (!mounted || details.isEmpty) return;
       setState(() => _details = details);
+      if ((details.tmdbId ?? 0) <= 0 || (details.biography != null && widget.actorThumb != null)) return;
+      final source = context.read<CatalogSourcesProvider?>()?.seerrSource;
+      if (source == null) return;
+      final extra = await source.supplementPerson(details);
+      if (!mounted || source != context.read<CatalogSourcesProvider?>()?.seerrSource) return;
+      setState(() {
+        _details = extra.details;
+        _seerrPhoto = extra.photo;
+      });
     } catch (error, stackTrace) {
       if (_detailsAbort.isAborted) return;
       appLogger.w('Person details unavailable for ${widget.actorName}', error: error, stackTrace: stackTrace);
@@ -173,7 +186,15 @@ class _ActorMediaScreenState extends BaseMediaListDetailScreen<ActorMediaScreen>
 
   @override
   List<FocusableAction> getAppBarActions() {
-    return [];
+    final id = _details.tmdbId;
+    if (id == null || id <= 0 || context.read<CatalogSourcesProvider?>()?.seerrSource == null) return [];
+    return [
+      FocusableAction(
+        tooltip: filmographyLabel(context),
+        child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Text(filmographyLabel(context))),
+        onPressed: () => openFilmography(context, id, widget.actorName),
+      ),
+    ];
   }
 
   Widget _buildActorHeader() {
@@ -193,7 +214,7 @@ class _ActorMediaScreenState extends BaseMediaListDetailScreen<ActorMediaScreen>
                   borderRadius: BorderRadius.circular(40),
                   child: OptimizedMediaImage(
                     client: _mediaClientOrNull,
-                    imagePath: widget.actorThumb,
+                    imagePath: widget.actorThumb ?? _seerrPhoto,
                     width: 80,
                     height: 80,
                     fit: BoxFit.cover,
@@ -274,6 +295,7 @@ class _ActorMediaScreenState extends BaseMediaListDetailScreen<ActorMediaScreen>
 
   @override
   Widget build(BuildContext context) {
+    if (_details.tmdbId != null) context.watch<CatalogSourcesProvider?>();
     return buildDetailScaffold(
       slivers: [
         CustomAppBar(

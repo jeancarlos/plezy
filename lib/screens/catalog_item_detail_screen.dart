@@ -46,6 +46,7 @@ import '../utils/media_navigation_helper.dart';
 import '../utils/platform_detector.dart';
 import '../utils/rating_utils.dart';
 import '../utils/snackbar_helper.dart';
+import '../utils/filmography.dart';
 import '../utils/trailer_urls.dart';
 import '../utils/video_player_navigation.dart';
 import '../widgets/app_bar_back_button.dart';
@@ -1228,6 +1229,18 @@ class _CatalogItemDetailScreenState extends State<CatalogItemDetailScreen> {
         const SizedBox(height: 4),
         CastMemberStrip(
           key: _castStripKey,
+          onMemberTap:
+              _item.source == CatalogSourceId.seerr && context.read<CatalogSourcesProvider>().seerrSource != null
+              ? (index) {
+                  final member = cast[index];
+                  final id = member.tmdbId;
+                  if (id != null && id > 0) {
+                    unawaited(openFilmography(context, id, member.name));
+                  } else {
+                    showErrorSnackBar(context, t.explore.detail.linkUnavailable);
+                  }
+                }
+              : null,
           members: [
             for (final member in cast) (name: member.name, secondary: member.secondary, imagePath: member.imageUrl),
           ],

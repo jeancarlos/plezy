@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../../media/media_kind.dart';
+import '../../media/media_person.dart';
 import '../../models/catalog/catalog_cast_member.dart';
 import '../../models/catalog/catalog_metadata.dart';
 import '../../models/catalog/catalog_item.dart';
@@ -87,6 +88,28 @@ class SeerrCatalogSource implements CatalogSource {
     final results = client.search(trimmed);
     final origin = _tmdbImageOrigin();
     return _toPage(await results, await origin).items;
+  }
+
+  /// Supplement the open page only. Library fields always take precedence.
+  Future<({MediaPersonDetails details, String? photo})> supplementPerson(MediaPersonDetails local) async {
+    final data = await client.getPerson(local.tmdbId!);
+    final portrait = _nonEmpty(data['profilePath'] as String?);
+    return (
+      details: MediaPersonDetails(
+        tmdbId: local.tmdbId,
+        biography: local.biography ?? _nonEmpty(data['biography'] as String?),
+        birthDate: local.birthDate ?? MediaPersonDetails.parseDate(data['birthday']),
+        deathDate: local.deathDate ?? MediaPersonDetails.parseDate(data['deathday']),
+        birthPlace: local.birthPlace ?? _nonEmpty(data['placeOfBirth'] as String?),
+      ),
+      photo: portrait == null ? null : _tmdbImageUrl(await _tmdbImageOrigin(), portrait, 'w300'),
+    );
+  }
+
+  Future<List<CatalogItem>> filmography(int personId) async {
+    final page = client.getPersonCredits(personId);
+    final origin = _tmdbImageOrigin();
+    return _toPage(await page, await origin).items;
   }
 
   @override
@@ -239,6 +262,7 @@ class SeerrCatalogSource implements CatalogSource {
     for (final member in (details.credits?.cast ?? const <SeerrCastMember>[]).take(limit))
       if (_nonEmpty(member.name) case final String name)
         CatalogCastMember(
+          tmdbId: member.id,
           name: name,
           secondary: _nonEmpty(member.character),
           imageUrl: _tmdbImageUrl(imageOrigin, member.profilePath, 'w300'),

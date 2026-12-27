@@ -241,11 +241,12 @@ class SeerrCredits {
 
 @JsonSerializable(createToJson: false)
 class SeerrCastMember {
+  final int? id;
   final String? name;
   final String? character;
   final String? profilePath;
 
-  const SeerrCastMember({this.name, this.character, this.profilePath});
+  const SeerrCastMember({this.id, this.name, this.character, this.profilePath});
 
   factory SeerrCastMember.fromJson(Map<String, dynamic> json) => _$SeerrCastMemberFromJson(json);
 }

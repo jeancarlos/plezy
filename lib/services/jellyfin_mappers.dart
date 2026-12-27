@@ -449,11 +449,22 @@ class JellyfinMappers {
   /// reads it: `PremiereDate` is the birth date, `EndDate` the death date,
   /// and the first `ProductionLocations` entry the birthplace.
   static MediaPersonDetails personDetails(Map<String, dynamic> item) => MediaPersonDetails(
+    tmdbId: _personTmdbId(item['ProviderIds']),
     biography: firstNonBlank([item['Overview'] as String?]),
     birthDate: MediaPersonDetails.parseDate(item['PremiereDate']),
     deathDate: MediaPersonDetails.parseDate(item['EndDate']),
     birthPlace: firstNonBlank([_firstString(item['ProductionLocations'])]),
   );
+
+  static int? _personTmdbId(Object? ids) {
+    if (ids is! Map) return null;
+    for (final entry in ids.entries) {
+      if (entry.key.toString().toLowerCase() != 'tmdb') continue;
+      final id = int.tryParse(entry.value.toString());
+      if (id != null && id > 0) return id;
+    }
+    return null;
+  }
 
   static String? _firstString(Object? list) {
     if (list is List && list.isNotEmpty && list.first is String) return list.first as String;
