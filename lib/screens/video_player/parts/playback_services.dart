@@ -507,10 +507,13 @@ extension _VideoPlayerPlaybackServiceMethods on VideoPlayerScreenState {
         canReportPlayback: () => _firstFrame.rendered && !_hasFatalPlaybackError,
         hasRenderedPlayback: () => _firstFrame.rendered,
         subtitleOffIsDeliberate: () => _playbackSession?.subtitleSelection.declinedPreference == null,
-        refreshedSubtitleStreamIndex: (uri) {
+        refreshedSubtitleSidecars: () {
           final session = _playbackSession;
           if (session == null || !identical(session.context, reportingContext)) return null;
-          return session.refreshedSubtitles?.sidecars.where((row) => row.track.uri == uri).singleOrNull?.sourceStreamId;
+          // The merged catalog also contains the unchanged embedded rows.
+          return session.refreshedSubtitles?.sidecars.where(
+            (row) => !session.context.result.subtitleSidecars.contains(row),
+          );
         },
         burnedSubtitleStreamIndex: () {
           final session = _playbackSession;

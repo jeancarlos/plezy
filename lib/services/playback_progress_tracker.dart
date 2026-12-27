@@ -5,11 +5,13 @@ import '../media/ids.dart';
 
 import '../mpv/mpv.dart';
 
+import '../media/media_backend.dart';
 import '../media/media_item.dart';
 import '../media/media_server_client.dart';
 import '../media/media_source_info.dart';
 import '../media/watch_progress.dart';
 import 'offline_watch_sync_service.dart';
+import 'playback_initialization_types.dart';
 import 'playback_report_session.dart';
 import 'settings_service.dart';
 import 'track_selection_service.dart';
@@ -101,8 +103,8 @@ class PlaybackProgressTracker {
   /// as `-1` would make Jellyfin remember "off" for the item.
   final int? Function()? burnedSubtitleStreamIndex;
 
-  /// Maps sidecars attached after open, absent from the original [mediaInfo].
-  final int? Function(String uri)? refreshedSubtitleStreamIndex;
+  /// Sidecars refreshed during this playback, including any URLs they replaced.
+  final Iterable<PlaybackSubtitleSidecar>? Function()? refreshedSubtitleSidecars;
 
   /// Timer for periodic progress updates
   Timer? _progressTimer;
@@ -231,7 +233,7 @@ class PlaybackProgressTracker {
     this.hasRenderedPlayback,
     this.subtitleOffIsDeliberate,
     this.burnedSubtitleStreamIndex,
-    this.refreshedSubtitleStreamIndex,
+    this.refreshedSubtitleSidecars,
     this.updateInterval = const Duration(seconds: 10),
   }) : assert(!isOffline || offlineWatchService != null, 'offlineWatchService is required when isOffline is true'),
        assert(isOffline || client != null, 'client is required when isOffline is false') {
@@ -845,8 +847,18 @@ class PlaybackProgressTracker {
     }
 
     if (track.isExternal && track.uri != null) {
-      final refreshed = refreshedSubtitleStreamIndex?.call(track.uri!);
-      if (refreshed != null) return refreshed;
+      final refreshed = metadata.backend == MediaBackend.jellyfin ? refreshedSubtitleSidecars?.call() : null;
+      if (refreshed != null) {
+        // The old key can be a substring of the new URL. Neither replaced
+        // files nor an optimistic sid echo may fall through to that matcher.
+        if (refreshed.any((row) => row.replacedUris.contains(track.uri))) return null;
+        final matches = refreshed.where((row) => row.track.uri == track.uri);
+        if (matches.isNotEmpty) {
+          final confirmed = player.state.trackListSelection.subtitle;
+          if (confirmed == null || confirmed.id != track.id || confirmed.uri != track.uri) return null;
+          return matches.singleOrNull?.sourceStreamId;
+        }
+      }
       for (final mediaTrack in info.subtitleTracks) {
         final key = mediaTrack.key;
         if (mediaTrack.isExternal && key != null && track.uri!.contains(key)) {

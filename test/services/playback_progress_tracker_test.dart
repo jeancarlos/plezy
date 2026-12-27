@@ -12,8 +12,10 @@ import 'package:plezy/media/media_kind.dart';
 import 'package:plezy/media/media_source_info.dart';
 import 'package:plezy/media/playback_report_metadata.dart';
 import 'package:plezy/mpv/mpv.dart';
+import 'package:plezy/mpv/player/platform/player_android.dart';
 import 'package:plezy/services/multi_server_manager.dart';
 import 'package:plezy/services/offline_watch_sync_service.dart';
+import 'package:plezy/services/playback_initialization_types.dart';
 import 'package:plezy/services/playback_progress_tracker.dart';
 import 'package:plezy/services/plex_client.dart';
 import 'package:plezy/utils/watch_state_notifier.dart';
@@ -21,6 +23,7 @@ import 'package:plezy/utils/active_client_scope.dart';
 
 import '../test_helpers/prefs.dart';
 import '../test_helpers/media_items.dart';
+import '../test_helpers/mock_player_channels.dart';
 import '../test_helpers/playback_report_fakes.dart';
 
 // fake_async drives periodic routing, threshold, scrobble, coalescing, backoff,
@@ -751,41 +754,70 @@ void main() {
       expect(client.playbackStreamSelections.last.subtitleStreamIndex, 3);
     });
 
-    test('Jellyfin progress reports a newly attached subtitle by exact URI', () async {
-      final client = _FakePlexClient();
-      const selected = SubtitleTrack(
-        id: '2',
-        language: 'por',
-        codec: 'srt',
-        isExternal: true,
-        uri: 'https://jf.example/Videos/42/source-1/Subtitles/7/Stream.srt',
+    test('Jellyfin progress only reports the confirmed refreshed subtitle and ignores replaced URIs', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      await withMockPlayerChannels(
+        methodChannelName: 'com.plezy/exo_player',
+        eventChannelName: 'com.plezy/exo_player/events',
+        testBody: () async {
+          const key = '/Videos/42/source-1/Subtitles/7/Stream.srt';
+          const oldUri = 'https://jf.example$key';
+          const freshUri = '$oldUri?subtitleRefresh=new';
+          const extraUri = 'https://jf.example/Videos/42/source-1/Subtitles/8/Stream.srt';
+          final client = _FakePlexClient();
+          final player = PlayerAndroid();
+          void publish(String selected) => player.handlePropertyChange('track-list', [
+            for (final (id, uri) in [('old', oldUri), ('fresh', freshUri), ('extra', extraUri)])
+              {'type': 'sub', 'id': id, 'external': true, 'external-filename': uri, 'selected': id == selected},
+          ]);
+          final tracker = PlaybackProgressTracker(
+            client: client,
+            metadata: testMediaItem(id: '42', backend: MediaBackend.jellyfin, kind: MediaKind.movie, serverId: 'srv'),
+            player: player,
+            mediaInfo: MediaSourceInfo(
+              videoUrl: '',
+              audioTracks: [],
+              chapters: [],
+              mediaSourceId: 'source-1',
+              subtitleTracks: [MediaSubtitleTrack(id: 7, key: key, external: true, selected: true, forced: false)],
+            ),
+            refreshedSubtitleSidecars: () => [
+              PlaybackSubtitleSidecar(sourceStreamId: 8, track: SubtitleTrack.uri(extraUri)),
+              PlaybackSubtitleSidecar(
+                sourceStreamId: 7,
+                track: SubtitleTrack.uri(freshUri),
+                replacedUris: const {oldUri},
+              ),
+            ],
+          );
+          try {
+            player.handlePropertyChange('pause', false);
+            player.handlePropertyChange('duration', 100.0);
+            player.handlePropertyChange('time-pos', 5.0);
+            publish('old');
+            tracker.startTracking();
+            await Future<void>.delayed(Duration.zero);
+            final old = client.playbackStreamSelections.single.subtitleStreamIndex;
+            player.handlePropertyChange('sid', 'fresh');
+            await Future<void>.delayed(Duration.zero);
+            expect(client.playbackStreamSelections, hasLength(2));
+            final echo = client.playbackStreamSelections.last.subtitleStreamIndex;
+            publish('fresh');
+            await Future<void>.delayed(Duration.zero);
+            final confirmed = client.playbackStreamSelections.last.subtitleStreamIndex;
+            publish('extra');
+            await Future<void>.delayed(Duration.zero);
+            final attached = client.playbackStreamSelections.last.subtitleStreamIndex;
+            publish('old');
+            await tracker.sendStoppedProgressOnce();
+            final stopped = client.playbackStreamSelections.last.subtitleStreamIndex;
+            expect([old, echo, confirmed, attached, stopped], [null, null, 7, 8, null]);
+          } finally {
+            tracker.dispose();
+            await player.dispose();
+          }
+        },
       );
-      final player = _FakePlayer(
-        position: const Duration(seconds: 5),
-        duration: const Duration(seconds: 100),
-        tracks: const Tracks(subtitle: [selected]),
-        track: const TrackSelection(subtitle: selected),
-      );
-      final tracker = PlaybackProgressTracker(
-        client: client,
-        metadata: testMediaItem(id: '42', backend: MediaBackend.jellyfin, kind: MediaKind.movie, serverId: 'srv'),
-        player: player,
-        isOffline: false,
-        mediaInfo: MediaSourceInfo(
-          videoUrl: '',
-          audioTracks: [],
-          chapters: [],
-          mediaSourceId: 'source-1',
-          subtitleTracks: [
-            MediaSubtitleTrack(id: 2, languageCode: 'por', codec: 'srt', selected: false, forced: false),
-          ],
-        ),
-        refreshedSubtitleStreamIndex: (uri) => uri == selected.uri ? 7 : null,
-      );
-      addTearDown(tracker.dispose);
-      await tracker.sendProgress('playing');
-      await Future<void>.delayed(Duration.zero);
-      expect(client.playbackStreamSelections.single.subtitleStreamIndex, 7);
     });
 
     test('a burned-in subtitle is reported as its source stream, not as off', () async {
