@@ -387,6 +387,45 @@ void main() {
       expect(switchedSourceChoice, const PlaybackSourceSubtitleChoice.source(2));
     });
 
+    testWidgets('a refreshed sidecar replaces the old selected file at a reused index', (tester) async {
+      const uri = 'https://example.test/Videos/item/a/Subtitles/7/Stream.srt';
+      const previous = SubtitleTrack(id: 's7', title: 'Former sidecar', codec: 'srt', isExternal: true, uri: uri);
+      final player = _FakeTrackSheetPlayer(
+        tracks: const Tracks(subtitle: [previous]),
+        track: const TrackSelection(subtitle: previous),
+      );
+      PlaybackSourceSubtitleChoice? switched;
+      await _pumpTrackSheet(
+        tester,
+        player: player,
+        trackControlsState: TrackControlsState(
+          sourceSubtitleTracks: [
+            MediaSubtitleTrack(
+              id: 7,
+              title: 'Current sidecar',
+              codec: 'srt',
+              external: true,
+              selected: false,
+              forced: false,
+            ),
+          ],
+          selectedSubtitleChoice: const PlaybackSourceSubtitleChoice.source(7),
+          sourceSubtitleSidecars: [
+            PlaybackSubtitleSidecar(
+              sourceStreamId: 7,
+              replacedUris: const {uri},
+              track: SubtitleTrack.uri('$uri?subtitleRefresh=updated', title: 'Current sidecar', codec: 'srt'),
+            ),
+          ],
+          onSwitchSubtitle: (choice) async => switched = choice,
+          subtitleSearchSupported: false,
+        ),
+      );
+      expect(find.text('Former sidecar'), findsNothing);
+      await tester.tap(find.text('Current sidecar'));
+      expect(switched, const PlaybackSourceSubtitleChoice.source(7));
+    });
+
     testWidgets('does not duplicate a previously attached sidecar after selecting an embedded track', (tester) async {
       const remoteUri = 'https://example.test/source/attached.ass';
       final player = _FakeTrackSheetPlayer(

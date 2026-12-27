@@ -168,7 +168,9 @@ extension _VideoPlayerReloadMethods on VideoPlayerScreenState {
       } catch (_) {}
     }
 
-    if (newSubtitleChoice != null && newMediaIndex == null && newPreset == null && newAudioStreamId == null) {
+    final subtitleOnly =
+        newSubtitleChoice != null && newMediaIndex == null && newPreset == null && newAudioStreamId == null;
+    if (subtitleOnly) {
       try {
         final selected = await _selectSourceSubtitleLocally(
           currentPlayer,
@@ -208,7 +210,10 @@ extension _VideoPlayerReloadMethods on VideoPlayerScreenState {
         (_requestedMediaSourceId != null && effectiveMediaSourceId != _requestedMediaSourceId);
     final isPresetChange = effectivePreset != _selectedQualityPreset;
     final isAudioChange = effectiveAudioStreamId != _selectedAudioStreamId;
-    final isSubtitleChange = newSubtitleChoice != null && newSubtitleChoice != currentSubtitleChoice;
+    final refresh = subtitleOnly && _playbackSession?.refreshedSubtitles != null;
+    // A sidecar index can have been reused since open. A failed local
+    // switch must still reload it even when the numerical id is unchanged.
+    final isSubtitleChange = newSubtitleChoice != null && (newSubtitleChoice != currentSubtitleChoice || refresh);
     if (!isVersionChange && !isPresetChange && !isAudioChange && !isSubtitleChange) {
       rememberSourceAudioPreference();
       rememberSourceSubtitlePreference();
@@ -254,20 +259,32 @@ extension _VideoPlayerReloadMethods on VideoPlayerScreenState {
       // this switch, a retry of it, and later episodes (issue #2466).
       if (isPresetChange) _qualityPresetExplicit = true;
 
+      final audio = refresh ? jellyfinSubtitleReloadAudio(_playbackSession, currentPlayer.state) : null;
       final outcome = await _reloadMediaInPlace(
         metadata: _currentMetadata.copyWith(viewOffsetMs: currentPlayer.state.position.inMilliseconds),
         selectedMediaIndex: effectiveMediaIndex,
-        selectedMediaSourceId: effectiveMediaSourceId,
+        selectedMediaSourceId: refresh ? _playbackSession!.mediaSourceId : effectiveMediaSourceId,
+        refreshSubtitleIndexes: refresh
+            ? {
+                for (final row in _currentMediaInfo!.subtitleTracks)
+                  if (row.isExternalFile) row.id,
+              }
+            : const {},
         qualityPreset: effectivePreset,
         // A version change selects a different part, and stream ids are
         // per-part — only same-part switches may carry the current id.
-        selectedAudioStreamId: isVersionChange ? newAudioStreamId : effectiveAudioStreamId,
-        useCurrentAudioStreamSelection: !isVersionChange,
+        selectedAudioStreamId: audio != null
+            ? audio.sourceStreamId
+            : isVersionChange
+            ? newAudioStreamId
+            : effectiveAudioStreamId,
+        useCurrentAudioStreamSelection: !isVersionChange && audio == null,
         resumePosition: currentPlayer.state.position,
-        preserveCurrentTrackSelection: false,
+        preserveCurrentTrackSelection: audio != null,
+        preservedAudioTrack: audio?.track,
         preferredSubtitleTrackOverride: preferredSubtitleTrackForReload,
         transitionLease: transitionLease,
-        startPaused: isSubtitleChange && _playbackSession?.refreshedSubtitles != null && !currentPlayer.state.playing,
+        startPaused: refresh && !currentPlayer.state.playing,
         reason: 'source switch',
       );
       if (outcome == MediaReloadOutcome.opened) {
@@ -425,6 +442,7 @@ extension _VideoPlayerReloadMethods on VideoPlayerScreenState {
     TranscodeQualityPreset? qualityPreset,
     int? selectedAudioStreamId,
     Duration? resumePosition,
+    Set<int> refreshSubtitleIndexes = const {},
     bool preserveCurrentTrackSelection = false,
     AudioTrack? preservedAudioTrack,
     SubtitlePreference? preservedSubtitleTrack,
@@ -640,6 +658,7 @@ extension _VideoPlayerReloadMethods on VideoPlayerScreenState {
             selectedAudioStreamId: targetAudioStreamId,
             preferredAudioTrack: initializationAudioTrack,
             preferredSubtitleTrack: initializationSubtitleTrack,
+            refreshSubtitleIndexes: refreshSubtitleIndexes,
             sessionIdentifier: _playbackSessionIdentifier,
             transcodeSessionId: _playbackTranscodeSessionId,
             startPosition: openResumePosition,

@@ -5,9 +5,26 @@ import '../../mpv/mpv.dart';
 import '../../mpv/player/platform/player_android.dart';
 import '../../services/jellyfin_client.dart';
 import '../../services/playback_session.dart';
+import '../../services/track_selection_service.dart';
 import '../../services/playback_initialization_types.dart';
 import '../../widgets/video_controls/models/track_controls_state.dart';
 import 'playback_transition_gate.dart';
+
+/// A direct-play audio switch can be local to the player. The stream id
+/// negotiated at open may no longer describe the playing audio.
+({int? sourceStreamId, AudioTrack track})? jellyfinSubtitleReloadAudio(PlaybackSession? session, PlayerState state) {
+  if (session == null || session.refreshedSubtitles == null || session.isTranscoding) return null;
+  final tracks = session.mediaInfo!.audioTracks;
+  if (tracks.any((track) => track.isExternal)) return null;
+  final playing = state.trackListSelection.audio ?? state.track.audio;
+  if (playing == null || playing.id == 'auto' || playing.id == 'no') return null;
+  final source = playingSourceAudioTrack(
+    selectedMpvTrack: playing,
+    mpvTracks: state.tracks.audio,
+    sourceTracks: tracks,
+  );
+  return (sourceStreamId: source?.id, track: playing);
+}
 
 /// Captured alongside the controls. The committed session may change while a
 /// request is pending, even if the same player and the same file are reused.
@@ -56,7 +73,15 @@ class JellyfinSubtitlePlayback {
   Future<ExternalSubtitleCatalog?> _refreshCatalog() async {
     if (!_current) return null;
     final client = session.reportingClient! as JellyfinClient;
-    final catalog = await client.fetchExternalSubtitleCatalog(session.metadata.id, session.mediaSourceId!);
+    final active = currentSession()!;
+    final catalog = await client.fetchExternalSubtitleCatalog(
+      session.metadata.id,
+      session.mediaSourceId!,
+      previousIndexes: {
+        for (final track in active.mediaInfo!.subtitleTracks)
+          if (track.isExternalFile) track.id,
+      },
+    );
     if (!_current) return null;
     if (catalog == null) throw StateError('Subtitle catalog unavailable');
     onCatalogChanged(currentSession()!.withExternalSubtitles(catalog));
@@ -92,8 +117,9 @@ class JellyfinSubtitlePlayback {
       bool owns() => _current && transitionGate.owns(lease);
       try {
         final engine = player;
-        final audio = engine.state.track.audio;
-        final prior = engine.state.track.subtitle;
+        final audio = engine.state.trackListSelection.audio ?? engine.state.track.audio;
+        final prior = engine.state.trackListSelection.subtitle;
+        bool audioPreserved() => audio == null || engine.state.trackListSelection.audio == audio;
         SubtitleTrack? exact() => engine.state.tracks.subtitle
             .where((track) => track.isExternal && !track.isContainer && track.uri == uri)
             .singleOrNull;
@@ -107,10 +133,10 @@ class JellyfinSubtitlePlayback {
           if (!owns()) return SubtitleDownloadApplyOutcome.superseded;
           // ExoPlayer re-prepares the same URI. Restore a dropped audio
           // override only if the identical track survived preparation.
-          if (audio != null && engine.state.track.audio != audio && engine.state.tracks.audio.contains(audio)) {
+          if (audio != null && !audioPreserved() && engine.state.tracks.audio.contains(audio)) {
             await engine.selectAudioTrack(audio);
             if (!owns()) return SubtitleDownloadApplyOutcome.superseded;
-            await _waitFor(engine.streams.track, () => !owns() || engine.state.track.audio == audio);
+            await _waitFor(engine.streams.tracks, () => !owns() || audioPreserved());
             if (!owns()) return SubtitleDownloadApplyOutcome.superseded;
           }
         }
@@ -125,14 +151,15 @@ class JellyfinSubtitlePlayback {
         }
 
         final native = exact();
-        if (native == null || (audio != null && engine.state.track.audio != audio)) return await restore();
+        if (native == null || !audioPreserved()) return await restore();
         await engine.selectSubtitleTrack(native);
         if (!owns()) return SubtitleDownloadApplyOutcome.superseded;
         bool selected() =>
-            engine.state.track.subtitle?.id == native.id &&
-            engine.state.track.subtitle?.uri == uri &&
+            audioPreserved() &&
+            engine.state.trackListSelection.subtitle?.id == native.id &&
+            engine.state.trackListSelection.subtitle?.uri == uri &&
             exact()?.id == native.id;
-        await _waitFor(engine.streams.track, () => !owns() || selected());
+        await _waitFor(engine.streams.tracks, () => !owns() || selected());
         if (!owns()) return SubtitleDownloadApplyOutcome.superseded;
         if (!selected()) return await restore();
         await onSelected(native, sourceStreamId: streamIndex);

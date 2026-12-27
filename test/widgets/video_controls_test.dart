@@ -70,13 +70,18 @@ class _SubtitlePlayer extends FakeSyncPlayer {
   SubtitleTrack? selected;
   bool reject = false;
   @override
-  PlayerState get state => super.state.copyWith(
-    tracks: Tracks(subtitle: native),
-    track: TrackSelection(
+  PlayerState get state {
+    final chosen = TrackSelection(
       audio: const AudioTrack(id: 'audio-2'),
       subtitle: selected ?? native.first,
-    ),
-  );
+    );
+    return super.state.copyWith(
+      tracks: Tracks(subtitle: native),
+      track: chosen,
+      trackListSelection: chosen,
+    );
+  }
+
   @override
   Future<void> selectSubtitleTrack(SubtitleTrack track) async {
     commandLog.add('select:${track.id}');
@@ -96,6 +101,7 @@ void main() {
     late List<Map<String, Object?>> streams;
     late Completer<void> requested;
     late Completer<void> release;
+    late List<Uri> playbackInfo;
     var currentAttempt = true;
     var online = true;
 
@@ -113,7 +119,7 @@ void main() {
             availableVersions: [MediaVersion(id: source)],
             mediaInfo: MediaSourceInfo(
               videoUrl: 'https://jf.example.com/video',
-              audioTracks: [],
+              audioTracks: [MediaAudioTrack(id: 2, selected: true), MediaAudioTrack(id: 6, selected: false)],
               subtitleTracks: [],
               chapters: [],
               mediaSourceId: source,
@@ -158,11 +164,20 @@ void main() {
             'DeliveryUrl': 'https://elsewhere.test/trap',
           },
       ];
+      playbackInfo = [];
       client = testJellyfinClient(
         handler: (request) async {
+          if (request.url.path == '/Items/episode/PlaybackInfo') {
+            playbackInfo.add(request.url);
+            return jsonResponse({
+              'MediaSources': [
+                {'Id': 'a', 'MediaStreams': streams},
+              ],
+            });
+          }
           expect(request.method, 'GET');
           expect(request.url.path, '/Users/user-1/Items/episode');
-          requested.complete();
+          if (!requested.isCompleted) requested.complete();
           await release.future;
           return jsonResponse({
             'Id': 'episode',
@@ -250,6 +265,45 @@ void main() {
       expect(player.commandLog, isEmpty);
     });
 
+    test('a manual subtitle reload carries the active local audio instead of the initial server choice', () async {
+      release.complete();
+      await target.refresh();
+      const first = AudioTrack(id: 'native-a');
+      const playing = AudioTrack(id: 'native-b');
+      const state = PlayerState(
+        tracks: Tracks(audio: [first, playing]),
+        trackListSelection: TrackSelection(audio: playing),
+        track: TrackSelection(audio: first),
+      );
+      expect(active.audioStreamId, 2);
+      final audio = jellyfinSubtitleReloadAudio(active, state);
+      expect(audio?.sourceStreamId, 6);
+      expect(audio?.track, playing);
+      streams.addAll([
+        {'Type': 'Audio', 'Index': 2, 'IsDefault': true, 'Codec': 'aac'},
+        {'Type': 'Audio', 'Index': 6, 'Codec': 'aac'},
+      ]);
+      final result = await client.getPlaybackInitialization(
+        PlaybackInitializationOptions(
+          metadata: active.metadata,
+          selectedMediaIndex: 0,
+          selectedMediaSourceId: active.mediaSourceId,
+          selectedAudioStreamId: audio?.sourceStreamId,
+          preferredAudioTrack: audio?.track,
+          refreshSubtitleIndexes: {7},
+        ),
+      );
+      expect(playbackInfo.single.queryParameters['AudioStreamIndex'], '6');
+      expect(result.activeAudioStreamId, 6);
+      final reloaded = Uri.parse(result.subtitleSidecars.singleWhere((row) => row.sourceStreamId == 7).track.uri!);
+      expect(reloaded.host, 'jf.example.com');
+      expect(reloaded.path, '/Videos/episode/a/Subtitles/7/Stream.srt');
+      expect(reloaded.queryParameters['subtitleRefresh'], isNotEmpty);
+      expect(reloaded.queryParameters['ApiKey'], 'token');
+      final transcode = session(transcode: true).withExternalSubtitles(active.refreshedSubtitles!);
+      expect(jellyfinSubtitleReloadAudio(transcode, state), isNull);
+    });
+
     test('a native acknowledgement without selection cannot confirm activation', () async {
       player.reject = true;
       release.complete();
@@ -267,7 +321,7 @@ void main() {
       expect(switches, isEmpty);
     });
 
-    for (final mode in ['direct', 'transcode', 'superseded']) {
+    for (final mode in ['direct', 'transcode', 'superseded', 'aid echo', 'sid echo', 'reordered']) {
       test('Android verifies the selected external URI after preparing again ($mode)', () async {
         resetSharedPreferencesForTest();
         SettingsService.resetForTesting();
@@ -275,11 +329,27 @@ void main() {
         late PlayerAndroid android;
         const uri = 'https://jf.example.com/Videos/episode/a/Subtitles/7/Stream.srt?ApiKey=token';
         final commands = <String>[];
-        void publish({bool attached = false}) => android.handlePropertyChange('track-list', [
-          {'type': 'audio', 'id': 'audio-a', 'selected': attached},
-          {'type': 'audio', 'id': 'audio-b', 'selected': !attached},
-          {'type': 'sub', 'id': 'pt1', 'lang': 'por', 'selected': true},
-          if (attached) {'type': 'sub', 'id': 'pt2', 'lang': 'por', 'external': true, 'external-filename': uri},
+        String? loadedUri;
+        final reordered = mode == 'reordered';
+        void publish({bool wrongAudio = false, bool confirmed = false}) => android.handlePropertyChange('track-list', [
+          {'type': 'audio', 'id': 'audio-a', 'selected': wrongAudio},
+          {'type': 'audio', 'id': 'audio-b', 'selected': !wrongAudio},
+          {
+            'type': 'sub',
+            'id': 'pt1',
+            'lang': 'por',
+            'selected': !confirmed,
+            if (reordered) ...{'external': true, 'external-filename': uri},
+          },
+          if (loadedUri != null)
+            {
+              'type': 'sub',
+              'id': 'pt2',
+              'lang': 'por',
+              'external': true,
+              'external-filename': loadedUri,
+              'selected': confirmed,
+            },
         ]);
         await withMockPlayerChannels(
           methodChannelName: 'com.plezy/exo_player',
@@ -290,17 +360,32 @@ void main() {
                 return true;
               case 'addSubtitleTrack':
                 final args = call.arguments as Map;
-                commands.add('add:${args['uri'] == uri && args['select'] == true}');
+                loadedUri = args['uri'] as String;
+                final parsed = Uri.parse(loadedUri!);
+                final valid = reordered
+                    ? parsed.path == Uri.parse(uri).path &&
+                          parsed.queryParameters['ApiKey'] == 'token' &&
+                          parsed.queryParameters['subtitleRefresh']?.isNotEmpty == true
+                    : loadedUri == uri;
+                commands.add('add:${valid && args['select'] == true}');
                 if (mode == 'superseded') active = session();
-                publish(attached: true);
+                publish(wrongAudio: true);
               case 'selectAudioTrack':
                 final id = (call.arguments as Map)['trackId'];
                 commands.add('audio:$id');
                 android.handlePropertyChange('aid', id);
+                if (mode != 'aid echo') Timer.run(publish);
               case 'selectSubtitleTrack':
                 final id = (call.arguments as Map)['trackId'];
                 commands.add('subtitle:$id');
                 android.handlePropertyChange('sid', id);
+                if (mode != 'sid echo') {
+                  if (id == 'pt2') {
+                    Timer.run(() => publish(confirmed: true, wrongAudio: mode == 'aid echo'));
+                  } else {
+                    publish(wrongAudio: mode == 'aid echo');
+                  }
+                }
               case 'open' || 'pause' || 'play' || 'seek':
                 commands.add(call.method);
             }
@@ -315,9 +400,24 @@ void main() {
               publish();
               final initial = session(transcode: mode == 'transcode');
               active = initial;
+              if (reordered) {
+                // Old file 7 moved to index 8. The server has reused its URL
+                // for the new file, while the player retains the old bytes.
+                active = initial.withExternalSubtitles((
+                  tracks: [MediaSubtitleTrack(id: 7, index: 7, external: true, selected: true, forced: false)],
+                  sidecars: [PlaybackSubtitleSidecar(sourceStreamId: 7, track: SubtitleTrack.uri(uri))],
+                ));
+                streams.add({...streams.last, 'Index': 8});
+              }
               target = capture(android);
               release.complete();
               final outcome = await apply();
+              if (mode.endsWith('echo')) {
+                expect(outcome, SubtitleDownloadApplyOutcome.unavailable);
+                expect(switches, isEmpty);
+                if (mode == 'aid echo') expect(commands, isNot(contains('subtitle:pt2')));
+                return;
+              }
               if (mode == 'superseded') {
                 expect(outcome, SubtitleDownloadApplyOutcome.superseded);
                 expect(switches, isEmpty);
@@ -327,8 +427,11 @@ void main() {
               expect(outcome, SubtitleDownloadApplyOutcome.applied);
               expect(commands, ['add:true', 'audio:audio-b', 'subtitle:pt2']);
               expect(switches, [7]);
+              if (reordered) {
+                expect(active.subtitleSidecars.singleWhere((row) => row.sourceStreamId == 7).replacedUris, {uri});
+              }
               expect(android.state.track.audio?.id, 'audio-b');
-              expect(android.state.track.subtitle?.uri, uri);
+              expect(android.state.track.subtitle?.uri, loadedUri);
               expect(android.currentPosition, const Duration(milliseconds: 133500));
               expect(android.state.playing, mode != 'transcode');
               expect(active.qualityPreset, initial.qualityPreset);

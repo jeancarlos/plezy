@@ -34,12 +34,12 @@ class TrackSheet extends StatelessWidget {
       builder: (context, tracksSnapshot) {
         final tracks = tracksSnapshot.data;
         final playerAudioTracks = TrackFilterHelper.extractAndFilterTracks<AudioTrack>(tracks, (t) => t?.audio ?? []);
+        final state = trackControlsState.currentSubtitleControls?.call() ?? trackControlsState;
+        final replaced = {for (final row in state.sourceSubtitleSidecars) ...row.replacedUris};
         final subtitleTracks = TrackFilterHelper.extractAndFilterTracks<SubtitleTrack>(
           tracks,
           (t) => t?.subtitle ?? [],
-        );
-
-        final state = trackControlsState.currentSubtitleControls?.call() ?? trackControlsState;
+        ).where((track) => !replaced.contains(track.uri)).toList(growable: false);
         final hasExternalSourceAudio = state.sourceAudioTracks.any((track) => track.isExternal);
         final useSourceAudio =
             (state.isTranscoding || hasExternalSourceAudio) &&
@@ -353,10 +353,12 @@ class _SubtitleColumn extends StatelessWidget {
     final selectedSourceId = trackControlsState.selectedSubtitleChoice?.sourceStreamId;
     final selectedSecondarySourceId = trackControlsState.selectedSecondarySubtitleStreamId;
     final attachedSourceSidecarIds = <int>{};
+    final replacedSourceIds = <int>{};
     for (final sidecar in trackControlsState.sourceSubtitleSidecars) {
       final sourceStreamId = sidecar.sourceStreamId;
       final uri = sidecar.track.uri;
       if (sourceStreamId == null || uri == null) continue;
+      if (sidecar.replacedUris.isNotEmpty) replacedSourceIds.add(sourceStreamId);
       if (tracks.any((track) => track.isExternal && track.uri == uri)) {
         attachedSourceSidecarIds.add(sourceStreamId);
       }
@@ -365,8 +367,8 @@ class _SubtitleColumn extends StatelessWidget {
         .where(
           (track) =>
               !attachedSourceSidecarIds.contains(track.id) &&
-              track.id != selectedSourceId &&
-              track.id != selectedSecondarySourceId,
+              (replacedSourceIds.contains(track.id) ||
+                  (track.id != selectedSourceId && track.id != selectedSecondarySourceId)),
         )
         .toList(growable: false);
 

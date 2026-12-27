@@ -103,6 +103,18 @@ class PlaybackSession {
     final original = context.result.mediaInfo!.subtitleTracks;
     final retained = original.where((row) => !row.isExternalFile || !external.tracks.any((t) => t.id == row.id));
     final retainedIds = retained.map((row) => row.id).toSet();
+    final previous = {for (final row in subtitleSidecars) row.sourceStreamId: row};
+    PlaybackSubtitleSidecar replace(PlaybackSubtitleSidecar next) {
+      final prior = previous[next.sourceStreamId];
+      if (prior == null || prior.track.uri == next.track.uri) return next;
+      return PlaybackSubtitleSidecar(
+        sourceStreamId: next.sourceStreamId,
+        track: next.track,
+        preload: next.preload,
+        replacedUris: {...prior.replacedUris, ?prior.track.uri},
+      );
+    }
+
     return PlaybackSession(
       context: context,
       qualityPreset: qualityPreset,
@@ -112,7 +124,7 @@ class PlaybackSession {
         tracks: [...retained, ...external.tracks.where((row) => !retainedIds.contains(row.id))],
         sidecars: [
           ...context.result.subtitleSidecars.where((row) => retainedIds.contains(row.sourceStreamId)),
-          ...external.sidecars.where((row) => !retainedIds.contains(row.sourceStreamId)),
+          ...external.sidecars.where((row) => !retainedIds.contains(row.sourceStreamId)).map(replace),
         ],
       ),
     );

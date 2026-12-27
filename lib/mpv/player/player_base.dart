@@ -468,7 +468,16 @@ abstract class PlayerBase with PlayerStreamControllersMixin implements Player {
             primaryMediaReadyController.add(null);
           }
           final result = parseTrackList(trackList);
-          _state = _state.copyWith(tracks: result.tracks);
+          _state = _state.copyWith(
+            tracks: result.tracks,
+            trackListSelection: TrackSelection(
+              audio: result.tracks.audio.where((track) => track.id == result.selectedAudioId).singleOrNull,
+              subtitle: result.tracks.subtitle.where((track) => track.id == result.selectedSubtitleId).singleOrNull,
+              secondarySubtitle: result.tracks.subtitle
+                  .where((track) => track.id == result.selectedSecondarySubtitleId)
+                  .singleOrNull,
+            ),
+          );
           tracksController.add(result.tracks);
           // Derive selection from mpv's "selected" field in the track data.
           // This is the source of truth and handles cases where aid/sid
@@ -904,7 +913,7 @@ abstract class PlayerBase with PlayerStreamControllersMixin implements Player {
   @protected
   void clearTracks() {
     const empty = Tracks();
-    _state = _state.copyWith(tracks: empty, track: const TrackSelection());
+    _state = _state.copyWith(tracks: empty, track: const TrackSelection(), trackListSelection: const TrackSelection());
     tracksController.add(empty);
   }
 
@@ -1210,7 +1219,11 @@ abstract class PlayerBase with PlayerStreamControllersMixin implements Player {
 
   @protected
   void restoreTracks(PlayerState snapshot) {
-    _state = _state.copyWith(tracks: snapshot.tracks, track: snapshot.track);
+    _state = _state.copyWith(
+      tracks: snapshot.tracks,
+      track: snapshot.track,
+      trackListSelection: snapshot.trackListSelection,
+    );
     tracksController.add(snapshot.tracks);
     trackController.add(snapshot.track);
   }

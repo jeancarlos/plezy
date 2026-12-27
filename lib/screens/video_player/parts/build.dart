@@ -60,6 +60,10 @@ extension _VideoPlayerBuildMethods on VideoPlayerScreenState {
       if (selection.isOff) return const PlaybackSourceSubtitleChoice.off();
       final sourceId = selection.primarySourceStreamId;
       if (sourceId != null && tracks.any((track) => track.id == sourceId)) {
+        final prior = selection.primarySidecar?.track.uri;
+        if (prior != null && _sourceSubtitleSidecarsForControls().any((row) => row.replacedUris.contains(prior))) {
+          return const PlaybackSourceSubtitleChoice.off();
+        }
         return PlaybackSourceSubtitleChoice.source(sourceId);
       }
     }

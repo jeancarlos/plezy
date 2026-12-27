@@ -262,6 +262,7 @@ mixin _JellyfinPlaybackMethods on _JellyfinClientInternals {
           sourceIndex: options.selectedMediaIndex,
           sourceId: options.selectedMediaSourceId,
           preferredSignature: options.preferredVersionSignature,
+          forceRefresh: options.refreshSubtitleIndexes.isNotEmpty,
         ),
       );
     } catch (error, stackTrace) {
@@ -427,6 +428,7 @@ mixin _JellyfinPlaybackMethods on _JellyfinClientInternals {
             mediaInfo,
             isTranscoding: isTranscoding,
             burnedSourceStreamId: burnedSourceStreamId,
+            refreshIndexes: options.refreshSubtitleIndexes,
           );
     mediaInfo = _withSidecarBackedSubtitleIdentity(mediaInfo, subtitleSidecars);
     // Jellyfin's streaming endpoint resolves a blank MediaSourceId to its own
@@ -662,6 +664,7 @@ mixin _JellyfinPlaybackMethods on _JellyfinClientInternals {
     MediaSourceInfo mediaInfo, {
     bool isTranscoding = false,
     int? burnedSourceStreamId,
+    Set<int> refreshIndexes = const {},
   }) {
     final externalSubtitles = <PlaybackSubtitleSidecar>[];
     for (final track in mediaInfo.subtitleTracks) {
@@ -669,11 +672,15 @@ mixin _JellyfinPlaybackMethods on _JellyfinClientInternals {
       final isText = CodecUtils.isTextSubtitleCodec(track.codec);
       if (isTranscoding && !isText) continue;
       if (!track.isExternalFile && !isTranscoding) continue;
-      final path = track.key ?? _jellyfinSubtitleFallbackPath(itemId, mediaSourceId, track);
+      final refresh = track.isExternalFile && refreshIndexes.contains(track.id) && isText;
+      final path = (refresh ? null : track.key) ?? _jellyfinSubtitleFallbackPath(itemId, mediaSourceId, track);
       if (path == null) continue;
+      // Re-indexing can leave a different file at an identical Jellyfin URL.
+      // Force both the player and HTTP cache to fetch the new attachment.
+      final requestPath = refresh ? '$path?subtitleRefresh=${generateSessionIdentifier()}' : path;
       // Jellyfin's subtitle URL is a path relative to baseUrl; build the
       // absolute URL with the dialect's token query parameter.
-      final url = _withApiKey(path);
+      final url = _withApiKey(requestPath);
       externalSubtitles.add(
         PlaybackSubtitleSidecar(
           sourceStreamId: track.id,
@@ -704,7 +711,11 @@ mixin _JellyfinPlaybackMethods on _JellyfinClientInternals {
   /// playback mapper can synthesize missing indexes for display, which is
   /// never safe for a download confirmation. Build the authenticated URL
   /// from the pinned source, ignoring any remote DeliveryUrl.
-  Future<ExternalSubtitleCatalog?> fetchExternalSubtitleCatalog(String itemId, String sourceId) async {
+  Future<ExternalSubtitleCatalog?> fetchExternalSubtitleCatalog(
+    String itemId,
+    String sourceId, {
+    Set<int> previousIndexes = const {},
+  }) async {
     final bundle = await fetchPlaybackBundle(itemId, sourceId: sourceId, forceRefresh: true);
     if (bundle == null || bundle.selectedSourceId != sourceId) return null;
     final streams = bundle.selectedSource['MediaStreams'];
@@ -728,7 +739,10 @@ mixin _JellyfinPlaybackMethods on _JellyfinClientInternals {
             {...stream, 'DeliveryUrl': null},
       ],
     });
-    return (tracks: info.subtitleTracks, sidecars: _buildExternalSubtitles(itemId, sourceId, info));
+    return (
+      tracks: info.subtitleTracks,
+      sidecars: _buildExternalSubtitles(itemId, sourceId, info, refreshIndexes: previousIndexes),
+    );
   }
 
   /// Internal accessor for [PlaybackInitializationService]. Returns the

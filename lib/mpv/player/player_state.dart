@@ -14,6 +14,11 @@ class PlayerState {
   final double rate;
   final Tracks tracks;
   final TrackSelection track;
+
+  /// Only native track-list selected flags. Some engines echo aid/sid
+  /// optimistically before a requested selection takes effect.
+  final TrackSelection trackListSelection;
+
   final AudioDevice audioDevice;
   final List<AudioDevice> audioDevices;
   final List<BufferRange> bufferRanges;
@@ -36,6 +41,7 @@ class PlayerState {
     this.rate = 1.0,
     this.tracks = const Tracks(),
     this.track = const TrackSelection(),
+    this.trackListSelection = const TrackSelection(),
     this.audioDevice = AudioDevice.auto,
     this.audioDevices = const [],
     this.bufferRanges = const [],
@@ -54,6 +60,7 @@ class PlayerState {
     double? rate,
     Tracks? tracks,
     TrackSelection? track,
+    TrackSelection? trackListSelection,
     AudioDevice? audioDevice,
     List<AudioDevice>? audioDevices,
     List<BufferRange>? bufferRanges,
@@ -71,6 +78,7 @@ class PlayerState {
       rate: rate ?? this.rate,
       tracks: tracks ?? this.tracks,
       track: track ?? this.track,
+      trackListSelection: trackListSelection ?? this.trackListSelection,
       audioDevice: audioDevice ?? this.audioDevice,
       audioDevices: audioDevices ?? this.audioDevices,
       bufferRanges: bufferRanges ?? this.bufferRanges,

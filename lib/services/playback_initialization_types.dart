@@ -55,6 +55,10 @@ class PlaybackInitializationOptions {
   /// sidecar-capable backends keep subtitle delivery independent.
   final SubtitlePreference? preferredSubtitleTrack;
 
+  /// Jellyfin may reuse an external subtitle index for a different file.
+  /// A manual reopen must fetch these files through fresh URLs.
+  final Set<int> refreshSubtitleIndexes;
+
   /// Plex transcode `X-Plex-Session-Identifier`. Required for Plex transcode.
   final String? sessionIdentifier;
 
@@ -85,6 +89,7 @@ class PlaybackInitializationOptions {
     this.selectedAudioStreamId,
     this.preferredAudioTrack,
     this.preferredSubtitleTrack,
+    this.refreshSubtitleIndexes = const {},
     this.sessionIdentifier,
     this.transcodeSessionId,
     this.startPosition,
@@ -105,7 +110,15 @@ class PlaybackSubtitleSidecar {
   final SubtitleTrack track;
   final bool preload;
 
-  const PlaybackSubtitleSidecar({required this.sourceStreamId, required this.track, this.preload = false});
+  /// Earlier files the native player can still hold at this source index.
+  final Set<String> replacedUris;
+
+  const PlaybackSubtitleSidecar({
+    required this.sourceStreamId,
+    required this.track,
+    this.preload = false,
+    this.replacedUris = const {},
+  });
 }
 
 /// Text sidecars refreshed independently of the currently loaded stream.
