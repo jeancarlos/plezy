@@ -149,6 +149,89 @@ extension _VideoPlayerEpisodeQueueMethods on VideoPlayerScreenState {
       _episode.nextStatus = adjacentEpisodes.nextStatus;
     });
     _primeNextEpisodePlaybackMetadata(adjacentEpisodes.next);
+    _scheduleNextSubtitle();
+  }
+
+  // Adjacency, first frame and native subtitle selection can arrive in any
+  // order. Wait for the primary track to settle before starting a search.
+  void _scheduleNextSubtitle() {
+    _nextSubtitleTimer?.cancel();
+    final attempt = _playbackAttempt;
+    final session = _playbackSession;
+    final next = _episode.next;
+    final client = session?.reportingClient;
+    if (!mounted ||
+        widget.isLive ||
+        _isOfflinePlayback ||
+        !_firstFrame.rendered ||
+        attempt == null ||
+        !attempt.isCurrent ||
+        session == null ||
+        session.isOffline ||
+        session.context.usesLocalMedia ||
+        !session.metadata.isEpisode ||
+        client is! JellyfinClient ||
+        session.metadata.backend != MediaBackend.jellyfin ||
+        next == null ||
+        _episode.nextStatus != QueueNavigationStatus.found ||
+        next.isWatched) {
+      return;
+    }
+
+    final selection = session.subtitleSelection;
+    final state = attempt.player.state;
+    final native = state.track.subtitle;
+    if (selection.isOff || native == null || native.id == SubtitleTrack.off.id || native.id == SubtitleTrack.auto.id) {
+      return;
+    }
+    final tracks = session.mediaInfo?.subtitleTracks;
+    if (tracks == null) return;
+    final source = selection.primarySourceStreamId != null
+        ? tracks.where((t) => t.id == selection.primarySourceStreamId).singleOrNull
+        : findPlexTrackForMpvSubtitle(native, tracks, allMpvTracks: state.tracks.subtitle);
+    if (source == null) return;
+    final preference = subtitlePreferenceForNext(source);
+    if (preference == null) return;
+    final profile = context.read<ActiveProfileProvider?>();
+    final identity = profile?.committedIdentityGeneration;
+    bool active() {
+      if (!mounted ||
+          !attempt.isCurrent ||
+          !identical(attempt, _playbackAttempt) ||
+          _hasFatalPlaybackError ||
+          _isOfflinePlayback ||
+          _shuttingDown ||
+          !identical(profile, context.read<ActiveProfileProvider?>()) ||
+          profile?.committedIdentityGeneration != identity ||
+          _currentMetadata.globalKey != session.metadata.globalKey ||
+          !identical(_playbackSession?.context, session.context) ||
+          _playbackSession?.subtitleSelection.primaryTrack != selection.primaryTrack ||
+          _playbackSession?.subtitleSelection.primarySourceStreamId != selection.primarySourceStreamId ||
+          attempt.player.state.track.subtitle != native ||
+          _episode.next?.globalKey != next.globalKey ||
+          _episode.next?.isWatched != false ||
+          _episode.nextStatus != QueueNavigationStatus.found) {
+        return false;
+      }
+      final provider = context.read<MultiServerProvider>();
+      return provider.isServerOnline(client.serverId) &&
+          identical(provider.getClientForServer(client.serverId), client);
+    }
+
+    _nextSubtitleTimer = Timer(const Duration(seconds: 3), () async {
+      try {
+        await _nextSubtitle.prepare(
+          client: client,
+          current: session.metadata,
+          next: next,
+          preference: preference,
+          stillCurrent: active,
+        );
+      } catch (_) {
+        // Optional background work must not interrupt the current episode.
+        appLogger.d('Could not prepare next episode subtitles');
+      }
+    });
   }
 
   /// Best-effort prefetch of the next episode's full metadata row into the

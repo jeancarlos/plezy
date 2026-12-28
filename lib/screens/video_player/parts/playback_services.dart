@@ -103,6 +103,7 @@ extension _VideoPlayerPlaybackServiceMethods on VideoPlayerScreenState {
     if (stale()) return;
 
     _firstFrame.markReady();
+    _scheduleNextSubtitle();
     // This request is proven: a later in-place switch that fails restores it.
     _workingOpenRequest = _currentOpenRequest;
     _http503Watchdog.disarm();
@@ -143,6 +144,9 @@ extension _VideoPlayerPlaybackServiceMethods on VideoPlayerScreenState {
     _relativeSkip.attachPlayheadJumps(currentPlayer.streams.playheadJump);
 
     _playerStreamSubscriptions.add(currentPlayer.streams.playing.listen(_onPlayingStateChanged));
+    _playerStreamSubscriptions.add(
+      currentPlayer.streams.track.map((track) => track.subtitle).distinct().listen((_) => _scheduleNextSubtitle()),
+    );
 
     _playerStreamSubscriptions.add(
       currentPlayer.streams.completed.listen((done) {

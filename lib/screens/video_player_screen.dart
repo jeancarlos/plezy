@@ -60,6 +60,7 @@ import '../services/playback_initialization_service.dart';
 import '../services/playback_context.dart';
 import '../services/local_playback_history.dart';
 import '../services/playback_session.dart';
+import '../services/next_episode_subtitle.dart';
 import '../services/playback_subtitle_resolver.dart';
 import '../services/mpv_sidecar_open_guard.dart';
 import '../services/playback_open_outcome.dart';
@@ -752,6 +753,8 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
 
   late MediaItem _currentMetadata;
   final EpisodeSessionState _episode = EpisodeSessionState();
+  final _nextSubtitle = NextEpisodeSubtitle();
+  Timer? _nextSubtitleTimer;
 
   // In-flight media-source transition. At most one can run at a time: reloads
   // and channel switches are mutually exclusive.
@@ -2463,6 +2466,7 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
 
   @override
   void dispose() {
+    _nextSubtitleTimer?.cancel();
     PlaybackCoordinator.instance.unregisterVideoSession(
       _shutdownVideo,
       retirement: () async {
@@ -2842,6 +2846,7 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
 
   Future<void> _onSubtitleTrackChanged(SubtitleTrack track, {int? sourceStreamId}) async {
     _rememberNativeSubtitleSelection(track, sourceStreamId: sourceStreamId);
+    _scheduleNextSubtitle();
     await _trackManager?.onSubtitleTrackSelectedByUser(track, sourceStreamId: sourceStreamId);
   }
 

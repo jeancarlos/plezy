@@ -183,6 +183,13 @@ class PlexFileInfoStreamReader implements FileInfoStreamReader {
 class JellyfinFileInfoStreamReader implements FileInfoStreamReader {
   const JellyfinFileInfoStreamReader();
 
+  // Jellyfin may reduce e.g. pt-BR to por. Retain just the language
+  // suffix of an external file, never its path.
+  static final _fileTag = RegExp(
+    r'\.(pt[-_]br|pt[-_]pt|pob|pb|ptb)(?:\.(?:forced|default|sdh|hi|cc))*\.[a-z0-9]+$',
+    caseSensitive: false,
+  );
+
   @override
   FileInfoStreamType? typeOf(Map<String, dynamic> stream) {
     final type = (stream['Type'] as String?)?.toLowerCase();
@@ -225,6 +232,10 @@ class JellyfinFileInfoStreamReader implements FileInfoStreamReader {
       displayTitle: f.displayTitle,
       selected: f.isDefault,
       forced: f.isForced,
+      hearingImpaired: flexibleBool(s['IsHearingImpaired']),
+      fileLanguageTag: f.isExternalFile && s['Path'] is String
+          ? _fileTag.firstMatch(s['Path'] as String)?.group(1)
+          : null,
       key: f.isExternal ? f.deliveryUrl : null,
       external: f.isExternalFile,
       usesExternalDelivery: f.usesExternalDelivery,
