@@ -20,6 +20,7 @@ class PlayerAndroid extends PlayerBase {
   bool _downmixEnabled = false;
   int _downmixCenterBoostDb = 0;
   bool _downmixNormalize = true;
+  int _openGeneration = 0;
 
   /// Server-reported frame rate for the next item, or null when unknown.
   ///
@@ -182,7 +183,9 @@ class PlayerAndroid extends PlayerBase {
     Duration timelineOffset = Duration.zero,
   }) async {
     if (disposed) return;
+    final generation = ++_openGeneration;
     await _ensureInitialized();
+    if (disposed || generation != _openGeneration) return;
     final startPosition = media.start ?? timelineOffset;
     final previousState = state;
     final previousPosition = currentPosition;
@@ -200,6 +203,7 @@ class PlayerAndroid extends PlayerBase {
     try {
       // Show the video layer
       await setVisible(true);
+      if (disposed || generation != _openGeneration) return;
 
       await invoke('open', {
         'uri': media.uri,
@@ -226,7 +230,7 @@ class PlayerAndroid extends PlayerBase {
               .toList(),
       });
     } catch (_) {
-      if (!disposed) {
+      if (!disposed && generation == _openGeneration) {
         configureTimeline(duration: previousTimelineDuration, offset: previousTimelineOffset);
         restorePlaybackProgress(previousState, position: previousPosition);
         restoreTracks(previousState);

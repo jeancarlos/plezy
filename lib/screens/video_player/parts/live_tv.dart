@@ -176,11 +176,11 @@ extension _VideoPlayerLiveTvMethods on VideoPlayerScreenState {
     return _liveTvProxy.resolve(channel.key);
   }
 
-  void _armProxyFirstFrameTimeout(LiveTvPlaybackSession session) {
+  void _armProxyFirstFrameTimeout(LiveTvPlaybackSession session, {Duration timeout = proxyFirstFrameTimeout}) {
     if (session is! ProxyLiveSession) return;
     final generation = _live.streamGeneration;
     armProxyFirstFrameDeadline(
-      timeout: const Duration(seconds: int.fromEnvironment('LIVE_TV_FIRST_FRAME_TIMEOUT_SECONDS', defaultValue: 8)),
+      timeout: timeout.isNegative ? Duration.zero : timeout,
       isCurrent: () =>
           mounted &&
           !_shuttingDown &&
@@ -693,6 +693,7 @@ extension _VideoPlayerLiveTvMethods on VideoPlayerScreenState {
           widget.launchObserver?.detach();
         },
       );
+      final openClock = Stopwatch()..start();
       final bool opened;
       if (session is ProxyLiveSession) {
         final result = await openProxyLiveWithFallback(session: session, isCurrent: isCurrentChannelSwitch, open: open);
@@ -705,6 +706,9 @@ extension _VideoPlayerLiveTvMethods on VideoPlayerScreenState {
       if (!isCurrentChannelSwitch()) {
         _abandonLiveSession(session);
         return;
+      }
+      if (!opened) {
+        throw StateError('Live stream did not open');
       }
 
       // The new stream is now the active local playback. Stop the old heartbeat
@@ -719,7 +723,7 @@ extension _VideoPlayerLiveTvMethods on VideoPlayerScreenState {
       }
 
       _live.adoptSession(session);
-      _armProxyFirstFrameTimeout(session);
+      _armProxyFirstFrameTimeout(session, timeout: proxyFirstFrameTimeout - openClock.elapsed);
       _live.fallbackLevel = 0;
       committed = true;
 

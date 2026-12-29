@@ -4,6 +4,10 @@ import '../../media/live_tv_support.dart';
 import '../../media/media_source_info.dart';
 import '../../models/livetv_capture_buffer.dart';
 
+const proxyFirstFrameTimeout = Duration(
+  seconds: int.fromEnvironment('LIVE_TV_FIRST_FRAME_TIMEOUT_SECONDS', defaultValue: 8),
+);
+
 /// A direct live stream owns no Jellyfin tuner or timeline session.
 class ProxyLiveSession implements LiveTvPlaybackSession {
   final Uri url;
@@ -59,11 +63,12 @@ Future<({LiveTvPlaybackSession session, bool opened})> openProxyLiveWithFallback
   required LiveTvPlaybackSession session,
   required bool Function() isCurrent,
   required Future<bool> Function(String url) open,
+  Duration openTimeout = proxyFirstFrameTimeout,
 }) async {
   final url = await session.streamUrlAt();
   if (url == null || !isCurrent()) return (session: session, opened: false);
   try {
-    final opened = await open(url);
+    final opened = await open(url).timeout(openTimeout);
     if (opened || session is! ProxyLiveSession || !isCurrent()) return (session: session, opened: opened);
   } catch (_) {
     if (session is! ProxyLiveSession || !isCurrent()) rethrow;

@@ -111,6 +111,7 @@ extension _VideoPlayerPlaybackStartMethods on VideoPlayerScreenState {
           timeShifted: offsetSeconds != null,
         );
         var activeSession = session;
+        final openClock = Stopwatch()..start();
         final bool opened;
         if (session is ProxyLiveSession) {
           final result = await openProxyLiveWithFallback(session: session, isCurrent: isCurrentStart, open: open);
@@ -122,7 +123,7 @@ extension _VideoPlayerPlaybackStartMethods on VideoPlayerScreenState {
         }
         if (opened) {
           openedStream = _live.streamGeneration;
-          _armProxyFirstFrameTimeout(activeSession);
+          _armProxyFirstFrameTimeout(activeSession, timeout: proxyFirstFrameTimeout - openClock.elapsed);
         }
         if (!attempt.isCurrent) return;
         if (!opened) {

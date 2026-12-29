@@ -53,6 +53,21 @@ void main() {
     expect(result.opened, isTrue);
     expect(attempts, 2);
   });
+  test('a stuck direct open falls back without waiting for it', () async {
+    final stuck = Completer<bool>();
+    final replacement = ProxyLiveSession(Uri.parse('https://proxy.example/fallback.m3u8'), () async => null);
+    final direct = ProxyLiveSession(Uri.parse('https://proxy.example/live.m3u8'), () async => replacement);
+    var calls = 0;
+    final result = await openProxyLiveWithFallback(
+      session: direct,
+      isCurrent: () => true,
+      openTimeout: const Duration(milliseconds: 10),
+      open: (_) => ++calls == 1 ? stuck.future : Future.value(true),
+    );
+    expect(result.session, same(replacement));
+    expect(calls, 2);
+    stuck.complete(true);
+  });
   test('ExoPlayer override applies only to resolved Android live proxy', () {
     expect(selectProxyLiveExoPlayer(preferred: false, android: true, live: true, proxyAvailable: true), isTrue);
     expect(selectProxyLiveExoPlayer(preferred: false, android: true, live: false, proxyAvailable: true), isFalse);

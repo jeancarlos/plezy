@@ -22,6 +22,73 @@ void main() {
   });
 
   group('player open', () {
+    test('a superseded visibility wait never opens its old media', () async {
+      final visibility = Completer<Object?>();
+      final visibilityStarted = Completer<void>();
+      final opened = <String>[];
+      var visibilityCalls = 0;
+      await withMockPlayerChannels(
+        methodChannelName: 'com.plezy/exo_player',
+        eventChannelName: 'com.plezy/exo_player/events',
+        methodHandler: (call) {
+          if (call.method == 'initialize') return Future.value(true);
+          if (call.method == 'setVisible' && ++visibilityCalls == 1) {
+            visibilityStarted.complete();
+            return visibility.future;
+          }
+          if (call.method == 'open') opened.add((call.arguments as Map)['uri'] as String);
+          return Future.value(null);
+        },
+        testBody: () async {
+          final player = PlayerAndroid();
+          try {
+            final oldOpen = player.open(Media('https://example.test/old'));
+            await visibilityStarted.future;
+            await player.open(Media('https://example.test/new'));
+            visibility.complete(null);
+            await oldOpen;
+            expect(opened, ['https://example.test/new']);
+          } finally {
+            await player.dispose();
+          }
+        },
+      );
+    });
+    test('a late failed ExoPlayer open does not restore superseded state', () async {
+      final first = Completer<Object?>();
+      final firstStarted = Completer<void>();
+      var opens = 0;
+      await withMockPlayerChannels(
+        methodChannelName: 'com.plezy/exo_player',
+        eventChannelName: 'com.plezy/exo_player/events',
+        methodHandler: (call) {
+          if (call.method == 'initialize') return Future.value(true);
+          if (call.method == 'open' && ++opens == 1) {
+            firstStarted.complete();
+            return first.future;
+          }
+          return Future.value(null);
+        },
+        testBody: () async {
+          final player = PlayerAndroid();
+          try {
+            player.handlePropertyChange('time-pos', 188.0);
+            final oldOpen = player.open(Media('https://example.test/old'));
+            await firstStarted.future;
+            await player.open(Media('https://example.test/new'));
+            player.handlePropertyChange('duration', 100.0);
+            player.handlePropertyChange('time-pos', 22.0);
+            final currentPosition = player.state.position;
+            final rejected = expectLater(oldOpen, throwsA(isA<PlatformException>()));
+            first.completeError(PlatformException(code: 'OPEN_FAILED'));
+            await rejected;
+            expect(player.state.position, currentPosition);
+          } finally {
+            await player.dispose();
+          }
+        },
+      );
+    });
     test('ExoPlayer clears stale Dart track state before opening new media', () async {
       await withMockPlayerChannels(
         methodChannelName: 'com.plezy/exo_player',
