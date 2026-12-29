@@ -9,7 +9,7 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     restart: unless-stopped
-    mem_limit: 256m
+    mem_limit: 512m
     network_mode: host
     environment:
       LISTEN_HOST: 172.27.251.1
