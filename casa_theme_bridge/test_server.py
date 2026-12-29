@@ -181,6 +181,54 @@ class ThemerrTests(unittest.TestCase):
             done.write_bytes(b'full')
             self.assertEqual(cache.file(ITEM), done)
 
+    def test_plex_index_with_missing_file_falls_back_to_cache(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cached = Path(tmp) / f'{ITEM}.m4a'
+            cached.write_bytes(b'themerr-audio')
+            server.ThemeHandler.index = {ITEM: Path(tmp) / 'gone.mp3'}
+            server.ThemeHandler.cache = StubCache(file=cached)
+            bridge = ThreadingHTTPServer(('127.0.0.1', 0), server.ThemeHandler)
+            thread = threading.Thread(target=bridge.serve_forever, daemon=True)
+            thread.start()
+            try:
+                item = {'Id': ITEM, 'Type': 'Series', 'ProviderIds': {'Tmdb': '1399'}}
+                with patch.object(server, 'fetch_item', return_value=item):
+                    url = f'http://127.0.0.1:{bridge.server_port}/CasaThemes/{ITEM}'
+                    with urllib.request.urlopen(urllib.request.Request(url, headers={'X-Emby-Token': 'good'})) as response:
+                        self.assertEqual(response.read(), b'themerr-audio')
+            finally:
+                bridge.shutdown()
+                bridge.server_close()
+                thread.join()
+
+    def test_warm_queues_only_uncached_series(self):
+        existing = {ITEM: Path('/cache/existing.m4a')}
+        cache = StubCache()
+        cache.file_path = None
+
+        class WarmCache(StubCache):
+            def file(self, item):
+                return existing.get(item)
+
+        cache = WarmCache()
+        series = [
+            (ITEM, {'Type': 'Series', 'ProviderIds': {'Tmdb': '1399'}}),
+            ('f' * 32, {'Type': 'Series', 'ProviderIds': {'Tmdb': '1429'}}),
+        ]
+        with patch.object(server, 'themerr_theme', return_value=('https://www.youtube.com/watch?v=abc123', True)):
+            self.assertEqual(server.warm_cache(cache, series), 1)
+            self.assertEqual(cache.submitted, [('f' * 32, 'https://www.youtube.com/watch?v=abc123')])
+
+    def test_index_without_plex_db_is_empty(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            jelly_path = root / 'jelly.db'
+            jelly = sqlite3.connect(jelly_path)
+            jelly.executescript('create table BaseItems(Id,Type); create table BaseItemProviders(ItemId,ProviderId,ProviderValue);')
+            jelly.commit()
+            jelly.close()
+            self.assertEqual(server.build_index(root, jelly_path), {})
+
     def test_fallback_streams_cached_file(self):
         with tempfile.TemporaryDirectory() as tmp:
             cached = Path(tmp) / f'{ITEM}.m4a'

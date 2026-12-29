@@ -38,6 +38,8 @@ def open_db(path):
 
 def build_index(plex_root=PLEX, jelly_db=JELLY_DB):
     plex_db = plex_root / 'Plug-in Support/Databases/com.plexapp.plugins.library.db'
+    if not plex_db.is_file():
+        return {}
     with open_db(plex_db) as plex, open_db(jelly_db) as jelly:
         rows = plex.execute("""select id, metadata_type, hash, user_music_url from metadata_items
             where metadata_type in (1,2) and deleted_at is null and user_music_url like 'metadata://themes/%'""").fetchall()
@@ -232,7 +234,7 @@ class ThemeHandler(BaseHTTPRequestHandler):
             self.send_error(403)
             return
         plex = self.index.get(item_id)
-        if plex is not None and not plex.is_symlink():
+        if plex is not None and not plex.is_symlink() and plex.is_file():
             if match.group(2):
                 self._no_content()
             else:
@@ -269,10 +271,43 @@ class ThemeHandler(BaseHTTPRequestHandler):
         self._stream(path, content_type_for(path))
 
 
+def series_items(jelly_db=JELLY_DB):
+    """(item_id, item dict with ProviderIds) for every series in Jellyfin."""
+    items = []
+    with open_db(jelly_db) as jelly:
+        rows = jelly.execute("select Id from BaseItems where Type=?", ('MediaBrowser.Controller.Entities.TV.Series',)).fetchall()
+        for (raw_id,) in rows:
+            try:
+                item_id = UUID(str(raw_id)).hex
+            except ValueError:
+                continue
+            providers = {p: v for (p, v) in jelly.execute('select ProviderId, ProviderValue from BaseItemProviders where ItemId=?', (raw_id,))}
+            items.append((item_id, {'Type': 'Series', 'ProviderIds': providers}))
+    return items
+
+
+def warm_cache(cache, series):
+    """Queue downloads for every series without a cached theme yet."""
+    queued = 0
+    for item_id, item in series:
+        if cache.file(item_id) is not None:
+            continue
+        url, _ = themerr_theme(item)
+        if url is None:
+            continue
+        cache.submit(item_id, url)
+        queued += 1
+    return queued
+
+
 def main():
     ThemeHandler.index = build_index()
     ThemeHandler.ensure_cache()
     print(f'Loaded {len(ThemeHandler.index)} unique local themes', flush=True)
+    if os.environ.get('WARM_CACHE') == '1':
+        series = series_items()
+        queued = warm_cache(ThemeHandler.cache, series)
+        print(f'Warm cache: {queued} downloads queued for {len(series)} series', flush=True)
     server = ThreadingHTTPServer((os.environ.get('LISTEN_HOST', '127.0.0.1'), 8080), ThemeHandler)
     server.serve_forever()
 

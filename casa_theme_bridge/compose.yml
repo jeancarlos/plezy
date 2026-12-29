@@ -17,8 +17,8 @@ services:
       CACHE_DIR: /cache
       XDG_CACHE_HOME: /cache/xdg
       TMPDIR: /cache/tmp
+      WARM_CACHE: "1"
     volumes:
       - ./server.py:/app/server.py:ro
       - ./cache:/cache
-      - /home/jean/plex/config/Library/Application Support/Plex Media Server:/plex:ro
       - /home/jean/jellyfin/config:/jellyfin:ro
