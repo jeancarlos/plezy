@@ -141,6 +141,36 @@ class StubCache:
 
 
 class ThemerrTests(unittest.TestCase):
+    def test_main_serves_without_waiting_for_warm_cache(self):
+        started = threading.Event()
+        release = threading.Event()
+        finished = threading.Event()
+
+        def slow_series():
+            started.set()
+            release.wait(2)
+            finished.set()
+            return []
+
+        class FakeServer:
+            def __init__(self, *args):
+                pass
+
+            def serve_forever(self):
+                self.assert_started = started.wait(1)
+                if not self.assert_started or finished.is_set():
+                    raise AssertionError('warm cache did not run in background')
+
+        try:
+            with patch.dict(server.os.environ, {'WARM_CACHE': '1'}), \
+                 patch.object(server, 'build_index', return_value={}), \
+                 patch.object(server, 'series_items', side_effect=slow_series), \
+                 patch.object(server.ThemeHandler, 'ensure_cache', return_value=StubCache()), \
+                 patch.object(server, 'ThreadingHTTPServer', FakeServer):
+                server.main()
+        finally:
+            release.set()
+
     def test_youtube_url_validation(self):
         valid = ['https://www.youtube.com/watch?v=abc123', 'https://youtu.be/abc123', 'https://m.youtube.com/watch?v=abc123']
         invalid = ['http://www.youtube.com/watch?v=abc123', 'https://youtube.com', 'https://evil.example/watch?v=abc123',

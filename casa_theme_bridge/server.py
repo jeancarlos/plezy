@@ -305,9 +305,11 @@ def main():
     ThemeHandler.ensure_cache()
     print(f'Loaded {len(ThemeHandler.index)} unique local themes', flush=True)
     if os.environ.get('WARM_CACHE') == '1':
-        series = series_items()
-        queued = warm_cache(ThemeHandler.cache, series)
-        print(f'Warm cache: {queued} downloads queued for {len(series)} series', flush=True)
+        def warm():
+            series = series_items()
+            queued = warm_cache(ThemeHandler.cache, series)
+            print(f'Warm cache: {queued} downloads queued for {len(series)} series', flush=True)
+        threading.Thread(target=warm, name='warm-cache', daemon=True).start()
     server = ThreadingHTTPServer((os.environ.get('LISTEN_HOST', '127.0.0.1'), 8080), ThemeHandler)
     server.serve_forever()
 
