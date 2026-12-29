@@ -759,3 +759,5 @@ open class MpvPlayerPlugin(
  * drop a second [MpvPlayerPlugin] registration.
  */
 class MpvAudioPlayerPlugin : MpvPlayerPlugin(channelBase = "com.plezy/mpv_audio_player", audioOnly = true)
+
+class MpvThemePlayerPlugin : MpvPlayerPlugin(channelBase = "com.plezy/mpv_theme_player", audioOnly = true)

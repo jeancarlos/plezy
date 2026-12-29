@@ -433,6 +433,18 @@ class JellyfinClient
     }
   }
 
+  /// A theme already stored by this household's Plex library, when matched
+  /// unambiguously to a Jellyfin item and visible to the current user.
+  Future<String?> fetchCasaThemeUrl(String itemId) async {
+    final baseUri = Uri.tryParse(connection.baseUrl);
+    if (baseUri?.scheme != 'https' || baseUri?.host != 'jellyfin.jeansouza.dev') return null;
+    final id = itemId.replaceAll('-', '').toLowerCase();
+    if (!RegExp(r'^[0-9a-f]{32}$').hasMatch(id)) return null;
+    final response = await _http.get('/CasaThemes/$id/available', allowEndpointFailover: false, followRedirects: false);
+    if (response.statusCode == 204) return '${baseUri.toString().replaceFirst(RegExp(r'/$'), '')}/CasaThemes/$id';
+    return null;
+  }
+
   /// Read-only view of the headers attached to every outgoing request.
   /// Test-only entry point for asserting the SDK-style `MediaBrowser`
   /// Authorization shape — Findroid (and the official SDK) sends the same

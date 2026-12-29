@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:io' show Platform;
+
 import '../media/ids.dart';
 
 import 'package:flutter/material.dart';
@@ -7,12 +9,14 @@ import 'package:flutter/material.dart';
 import '../navigation/profile_navigation_scope.dart';
 import '../services/device_performance.dart';
 import '../services/fullscreen_state_manager.dart';
+
 import 'package:flutter/services.dart';
 import 'package:plezy/utils/platform_detector.dart';
 import 'package:plezy/widgets/app_icon.dart';
 import 'package:plezy/widgets/background_download_warning_banner.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:provider/provider.dart';
+
 import '../widgets/collapsible_text.dart';
 import '../widgets/rating_bottom_sheet.dart';
 
@@ -51,6 +55,11 @@ import '../widgets/person_portrait.dart';
 import '../utils/media_image_helper.dart';
 import '../utils/media_quality_labels.dart';
 import '../services/plex_client.dart';
+import '../services/jellyfin_client.dart';
+import '../services/detail_theme_playback.dart';
+import '../services/music/music_playback_service.dart';
+import '../services/playback_coordinator.dart';
+import '../media/media_browser_dialect.dart';
 import '../media/media_server_client.dart';
 import '../services/media_list_playback_launcher.dart';
 import '../utils/content_utils.dart';
@@ -350,6 +359,7 @@ class _MediaDetailScreenState extends State<MediaDetailScreen>
         MountedSetStateMixin,
         ServerBoundMediaMixin,
         RouteAware,
+        WidgetsBindingObserver,
         ListenableBindingsMixin {
   /// Public input alias — used as the live source of truth until the detail
   /// fetch returns. Holds backend-neutral [MediaItem] data.
@@ -376,6 +386,9 @@ class _MediaDetailScreenState extends State<MediaDetailScreen>
   bool _hasLoadedRelatedHubs = false;
   final _tvDetailRailKey = GlobalKey<TvBrowseRailState>();
   final _hubFocusMemory = HubFocusMemory();
+  final _detailTheme = DetailThemePlayback();
+  Timer? _detailThemeTimer;
+  bool _detailVisible = false;
   PageRoute<dynamic>? _route;
   RouteObserver<PageRoute<dynamic>>? _routeObserver;
   late final ScrollController _scrollController;
@@ -880,6 +893,7 @@ class _MediaDetailScreenState extends State<MediaDetailScreen>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _scrollController = ScrollController();
     _scrollController.addListener(_onScroll);
     _lastEpisodeFocusNode.addListener(_onLastEpisodeFocusChanged);
@@ -1006,7 +1020,55 @@ class _MediaDetailScreenState extends State<MediaDetailScreen>
   }
 
   @override
+  void didPush() {
+    _detailVisible = true;
+    _scheduleDetailTheme();
+  }
+
+  @override
+  void didPushNext() {
+    _detailVisible = false;
+    _stopDetailTheme();
+  }
+
+  @override
+  void didPop() {
+    _detailVisible = false;
+    _stopDetailTheme();
+  }
+
+  void _stopDetailTheme() {
+    _detailThemeTimer?.cancel();
+    unawaited(_detailTheme.stop());
+  }
+
+  void _scheduleDetailTheme() {
+    _detailThemeTimer?.cancel();
+    if (!Platform.isAndroid || widget.isOffline || (!_metadata.isMovie && !_metadata.isShow)) return;
+    _detailThemeTimer = Timer(const Duration(seconds: 1), () {
+      if (!mounted || !_detailVisible || PlaybackCoordinator.instance.hasVideoSession) return;
+      final music = Provider.of<MusicPlaybackService?>(context, listen: false);
+      if (music != null && music.currentTrack != null) return;
+      final client = getServerBoundMediaClient(context);
+      if (client is JellyfinClient && client.dialect == MediaBrowserDialect.jellyfin) {
+        unawaited(_detailTheme.start(client, _metadata.id));
+      }
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      if (_detailVisible) _scheduleDetailTheme();
+    } else {
+      _stopDetailTheme();
+    }
+  }
+
+  @override
   void didPopNext() {
+    _detailVisible = true;
+    _scheduleDetailTheme();
     _invalidatePlaybackProbes(refreshItems: true);
     setStateIfMounted(() {});
     _suppressBackAfterPop = true;
@@ -1128,6 +1190,9 @@ class _MediaDetailScreenState extends State<MediaDetailScreen>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _detailVisible = false;
+    _stopDetailTheme();
     _libraryContentSubscription?.cancel();
     unawaited(_communityRatingsSubscription?.cancel());
     for (final source in _watchlistListenedSources) {

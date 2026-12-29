@@ -1,0 +1,17 @@
+http:
+  routers:
+    plezy-casa-themes:
+      entryPoints: [websecure]
+      rule: "Host(`jellyfin.jeansouza.dev`) && PathPrefix(`/CasaThemes/`)"
+      priority: 2000
+      middlewares: [jellyfin-lan]
+      service: plezy-casa-themes
+      tls: {}
+      observability:
+        accessLogs: false
+        tracing: false
+  services:
+    plezy-casa-themes:
+      loadBalancer:
+        servers:
+          - url: http://172.27.251.1:8080

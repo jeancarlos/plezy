@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../mpv/mpv.dart';
+import 'detail_theme_playback.dart';
 import '../utils/app_logger.dart';
 
 /// Stops a playing music session before the video player builds its core.
@@ -105,6 +106,7 @@ class PlaybackCoordinator {
   /// Video playback is about to construct its native core: stop and dispose
   /// any live music session first. Completes once the audio core is gone.
   Future<void> claimVideo() async {
+    await DetailThemePlayback.stopCurrent();
     final stop = _stopMusicSession;
     if (stop == null) return;
     try {
@@ -134,5 +136,7 @@ class PlaybackCoordinator {
   /// per-session native rework exists to prevent.
   ///
   /// Kept as a seam so a future reverse teardown has one place to live.
-  Future<void> claimMusic() async {}
+  Future<void> claimMusic() async {
+    await DetailThemePlayback.stopCurrent();
+  }
 }

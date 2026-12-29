@@ -48,6 +48,13 @@ class PlayerNative extends PlayerBase {
       audioOnly = true,
       _hardwareDecoding = true;
 
+  /// Dedicated Android audio core for optional detail-page themes.
+  PlayerNative.theme()
+    : methodChannel = const MethodChannel('com.plezy/mpv_theme_player'),
+      eventChannel = const EventChannel('com.plezy/mpv_theme_player/events'),
+      audioOnly = true,
+      _hardwareDecoding = true;
+
   /// Whether this session intends to hardware-decode; carried on
   /// `initialize` for the Android core's vo decision.
   final bool _hardwareDecoding;
@@ -250,6 +257,9 @@ class PlayerNative extends PlayerBase {
     if (initialized) return;
     return _initFuture ??= _doInitialize();
   }
+
+  /// Prepare the theme core before setting its volume and starting playback.
+  Future<void> prepareTheme() => _ensureInitialized();
 
   Future<void> _doInitialize() async {
     try {
