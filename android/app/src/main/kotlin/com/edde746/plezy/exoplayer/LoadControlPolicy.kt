@@ -76,6 +76,9 @@ internal object LoadControlPolicy {
     /** Memory-tiered defaults, resolved per device in [bufferDurations]. */
     AUTO(0, 0),
 
+    /** Short disposable buffer for live TV through the proxy. */
+    LIVE(5_000, 10_000),
+
     /** For moderate or variable connections. */
     LARGE(50_000, 120_000),
 
@@ -88,6 +91,7 @@ internal object LoadControlPolicy {
        * skew, and [AUTO] is the only safe reading of "I do not know what this user asked for".
        */
       fun fromWire(value: String?): BufferTier = when (value) {
+        "live" -> LIVE
         "large" -> LARGE
         "extra_large" -> EXTRA_LARGE
         else -> AUTO

@@ -167,6 +167,31 @@ extension _VideoPlayerLiveTvMethods on VideoPlayerScreenState {
   /// Resolve the owning live-TV server for [channel] and start a playback
   /// session on it — the shared resolution path for initial launch and
   /// channel zapping (Plex tunes a DVR, Jellyfin negotiates a direct URL).
+  Future<Uri?> _resolveLiveProxy(LiveTvChannel channel) async {
+    final multiServer = context.read<MultiServerProvider>();
+    final serverInfo = liveTvServerInfoForChannel(multiServer, channel);
+    if (serverInfo == null) return null;
+    final client = multiServer.getClientForServer(ServerId(serverInfo.serverId));
+    if (client?.backend != MediaBackend.jellyfin) return null;
+    return _liveTvProxy.resolve(channel.key);
+  }
+
+  void _armProxyFirstFrameTimeout(LiveTvPlaybackSession session) {
+    if (session is! ProxyLiveSession) return;
+    final generation = _live.streamGeneration;
+    armProxyFirstFrameDeadline(
+      timeout: const Duration(seconds: int.fromEnvironment('LIVE_TV_FIRST_FRAME_TIMEOUT_SECONDS', defaultValue: 8)),
+      isCurrent: () =>
+          mounted &&
+          !_shuttingDown &&
+          !_firstFrame.rendered &&
+          !_live.retrying &&
+          generation == _live.streamGeneration &&
+          identical(_live.session, session),
+      recover: _beginLiveLadderRetry,
+    );
+  }
+
   Future<LiveTvPlaybackSession?> _startLiveSession(LiveTvChannel channel) async {
     final multiServer = context.read<MultiServerProvider>();
     final serverInfo = liveTvServerInfoForChannel(multiServer, channel);
@@ -179,7 +204,20 @@ extension _VideoPlayerLiveTvMethods on VideoPlayerScreenState {
       appLogger.w('Live TV server ${serverInfo.serverId} is not connected');
       return null;
     }
-    return client.liveTv.startPlayback(channel.key, dvrKey: serverInfo.dvrKey, quality: _selectedQualityPreset);
+    Future<LiveTvPlaybackSession?> fallback() =>
+        client.liveTv.startPlayback(channel.key, dvrKey: serverInfo.dvrKey, quality: _selectedQualityPreset);
+    if (Platform.isAndroid && client.backend == MediaBackend.jellyfin) {
+      Uri? proxy;
+      if (!_preparedLiveProxyConsumed && identical(channel, widget.live?.channel)) {
+        _preparedLiveProxyConsumed = true;
+        proxy = _preparedLiveProxy;
+      } else if (player is PlayerAndroid) {
+        proxy = await _liveTvProxy.resolve(channel.key);
+        if (!mounted || _shuttingDown) return null;
+      }
+      if (proxy != null) return ProxyLiveSession(proxy, fallback);
+    }
+    return fallback();
   }
 
   /// The item that stands in for [channel] once a zap adopts its session.
@@ -644,19 +682,25 @@ extension _VideoPlayerLiveTvMethods on VideoPlayerScreenState {
       // signal; the deadline bounds a stream that stops moving before one.
       zapOutcome = PlaybackOpenOutcome.arm(currentPlayer, deadline: VideoPlayerScreenState._openDeadline);
       frameRatePlan = _armLiveDisplayNegotiation(currentPlayer, zapOutcome);
-      final opened = await _openLiveStream(
+      Future<bool> open(String url) => _openLiveStream(
         currentPlayer,
-        streamUrl,
+        url,
         targetEpoch: targetEpoch,
         play: (frameRatePlan?.holdPlaybackStart ?? false) ? false : null,
         onOpenStarted: () {
           replacementOpenStarted = true;
-          // The native state belongs to the replacement from this point,
-          // before its session/channel is adopted after timeline reporting.
-          // Detach the receipt, not the screen's launch lifetime fence.
+          // The native state belongs to the replacement from this point.
           widget.launchObserver?.detach();
         },
       );
+      final bool opened;
+      if (session is ProxyLiveSession) {
+        final result = await openProxyLiveWithFallback(session: session, isCurrent: isCurrentChannelSwitch, open: open);
+        session = result.session;
+        opened = result.opened;
+      } else {
+        opened = await open(streamUrl);
+      }
       if (opened) openedStream = _live.streamGeneration;
       if (!isCurrentChannelSwitch()) {
         _abandonLiveSession(session);
@@ -675,6 +719,7 @@ extension _VideoPlayerLiveTvMethods on VideoPlayerScreenState {
       }
 
       _live.adoptSession(session);
+      _armProxyFirstFrameTimeout(session);
       _live.fallbackLevel = 0;
       committed = true;
 

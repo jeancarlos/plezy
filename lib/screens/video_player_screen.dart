@@ -28,6 +28,8 @@ import '../media/live_tv_support.dart';
 import '../models/livetv_capture_buffer.dart';
 import '../models/livetv_channel.dart';
 import '../services/live_seek_accumulator.dart';
+import '../services/live_tv_proxy_client.dart';
+import 'video_player/proxy_live_session.dart';
 import '../services/plex_client.dart';
 import '../services/jellyfin_client.dart';
 import '../media/account_preferences.dart';
@@ -854,6 +856,9 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
   /// Live TV session state (tune identity, heartbeats, capture buffer,
   /// retry ladder) — inert for VOD screens. See [LiveTvSessionState].
   late final LiveTvSessionState _live = LiveTvSessionState(widget.live);
+  final LiveTvProxyClient _liveTvProxy = LiveTvProxyClient();
+  Uri? _preparedLiveProxy;
+  bool _preparedLiveProxyConsumed = true;
 
   /// Coalesces rapid relative live-TV skips into a single transcode re-open so
   /// mashing skip-forward can't compound into an overshoot to live (#1253).
@@ -1778,7 +1783,20 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
       final playbackBufferTier = settingsService.read(SettingsService.playbackBufferTier);
       final enableHardwareDecoding = settingsService.read(SettingsService.enableHardwareDecoding);
       final debugLoggingEnabled = settingsService.read(SettingsService.enableDebugLogging);
-      final useExoPlayer = settingsService.read(SettingsService.useExoPlayer);
+      var useExoPlayer = settingsService.read(SettingsService.useExoPlayer);
+      if (Platform.isAndroid && widget.isLive) {
+        final channel = widget.live!.channel;
+        _preparedLiveProxy = await _resolveLiveProxy(channel);
+        if (!mounted || !_isPlayerInitializationCurrent(generation)) return;
+        _preparedLiveProxyConsumed = false;
+        useExoPlayer = selectProxyLiveExoPlayer(
+          preferred: useExoPlayer,
+          android: Platform.isAndroid,
+          live: widget.isLive,
+          proxyAvailable: _preparedLiveProxy != null,
+        );
+      }
+      if (!mounted || !_isPlayerInitializationCurrent(generation)) return;
 
       // Kick off getPlaybackData() before the Windows display-mode sync, the
       // music-session teardown in claimVideo(), player construction, and the
@@ -1898,7 +1916,10 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
       if (Platform.isAndroid && useExoPlayer) {
         final tunneledPlayback = settingsService.read(SettingsService.tunneledPlayback);
         await currentPlayer.setProperty('tunneled-playback', tunneledPlayback ? 'yes' : 'no');
-        await currentPlayer.setProperty('exo-buffer-tier', playbackBufferTier.nativeValue);
+        await currentPlayer.setProperty(
+          'exo-buffer-tier',
+          _preparedLiveProxy != null ? 'live' : playbackBufferTier.nativeValue,
+        );
       }
       if (Platform.isAndroid || Platform.isIOS || Platform.isMacOS) {
         final dvConversionMode = settingsService.read(SettingsService.dvConversionMode);
@@ -2513,6 +2534,7 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
     _progressTracker?.stopTracking();
     _progressTracker?.dispose();
     _stopLiveTimelineUpdates();
+    _liveTvProxy.close();
 
     _detachPipStateListener();
     if (_pipInitialized) unawaited(PipService.setAutoPipReady(ready: false));

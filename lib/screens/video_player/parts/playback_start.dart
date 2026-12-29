@@ -103,15 +103,31 @@ extension _VideoPlayerPlaybackStartMethods on VideoPlayerScreenState {
 
         frameRatePlan = _armLiveDisplayNegotiation(currentPlayer, attempt.outcome);
         final holdPlaybackStart = frameRatePlan?.holdPlaybackStart ?? false;
-        final opened = await _openLiveStream(
+        Future<bool> open(String url) => _openLiveStream(
           currentPlayer,
-          streamUrl,
+          url,
           targetEpoch: targetEpoch,
           play: !holdPlaybackStart && !PlatformDetector.isAutomotive(),
           timeShifted: offsetSeconds != null,
         );
-        if (opened) openedStream = _live.streamGeneration;
+        var activeSession = session;
+        final bool opened;
+        if (session is ProxyLiveSession) {
+          final result = await openProxyLiveWithFallback(session: session, isCurrent: isCurrentStart, open: open);
+          opened = result.opened;
+          activeSession = result.session;
+          if (!identical(activeSession, session)) _live.adoptSession(activeSession);
+        } else {
+          opened = await open(streamUrl);
+        }
+        if (opened) {
+          openedStream = _live.streamGeneration;
+          _armProxyFirstFrameTimeout(activeSession);
+        }
         if (!attempt.isCurrent) return;
+        if (!opened) {
+          throw PlaybackException(t.liveTv.failedToStartChannel, reason: PlaybackFailureReason.serverUnavailable);
+        }
 
         await _initVideoFilterAndPip();
         if (!mounted || !attempt.isCurrent) return;

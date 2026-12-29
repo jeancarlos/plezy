@@ -8,6 +8,14 @@ import org.junit.Test
 private const val MIB = 1024 * 1024
 
 class LoadControlPolicyTest {
+  @Test
+  fun proxyLiveKeepsASeparateShortBuffer() {
+    val tier = LoadControlPolicy.BufferTier.fromWire("live")
+    val durations = LoadControlPolicy.bufferDurations(tier, availableMB = 4096)
+    assertEquals(5_000, durations.minBufferMs)
+    assertEquals(10_000, durations.maxBufferMs)
+  }
+
 
   @Test
   fun neverExceedsMedia3sOwnTargetEvenWithHugeMemory() {
