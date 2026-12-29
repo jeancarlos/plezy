@@ -164,6 +164,7 @@ class ThemeCache:
     def _download(self, item, url):
         try:
             from yt_dlp import YoutubeDL
+            from yt_dlp.utils import DownloadError
             options = {
                 'format': 'bestaudio[ext=m4a]/bestaudio/best',
                 'outtmpl': str(self.dir / f'{item}.%(ext)s'),
@@ -176,11 +177,16 @@ class ThemeCache:
                 'cachedir': str(self.dir / 'tmp'),
                 'js_runtimes': {'deno': {}},
                 'remote_components': ['ejs:github'],
-                'extractor_args': {'youtube': {'player_client': ['tv_embedded']}},
                 'postprocessors': [{'key': 'FFmpegExtractAudio', 'preferredcodec': 'm4a'}],
             }
-            with YoutubeDL(options) as ydl:
-                ydl.download([url])
+            try:
+                with YoutubeDL(options) as ydl:
+                    ydl.download([url])
+            except DownloadError as error:
+                if 'Video unavailable' not in str(error):
+                    raise
+                self.mark_absent(item)
+                return None
             return self.file(item)
         finally:
             with self.lock:
@@ -290,7 +296,7 @@ def warm_cache(cache, series):
     """Queue downloads for every series without a cached theme yet."""
     queued = 0
     for item_id, item in series:
-        if cache.file(item_id) is not None:
+        if cache.file(item_id) is not None or cache.known_absent(item_id):
             continue
         url, _ = themerr_theme(item)
         if url is None:
