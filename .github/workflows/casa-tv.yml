@@ -1,0 +1,82 @@
+name: Plezy Casa TV
+on:
+  workflow_run:
+    workflows: [CI - Sanity Checks]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: plezy-casa-tv-build
+  cancel-in-progress: false
+jobs:
+  build:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.id == github.repository_id)
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify Casa source and current main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor c3d8fb0 "$TARGET_SHA"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_run ]]; then
+            current=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+            test "$current" = "$TARGET_SHA"
+          fi
+      - uses: actions/setup-java@03ad4de0992f5dab5e18fcb136590ce7c4a0ac95
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          channel: stable
+          flutter-version: '3.47.1'
+          cache: true
+      - run: flutter pub get --enforce-lockfile --no-example
+      - name: Verify proxy playback
+        run: flutter test test/services/live_tv_proxy_client_test.dart test/screens/video_player/proxy_live_recovery_test.dart
+      - name: Configure signing
+        env:
+          CASA_KEYSTORE: ${{ secrets.CASA_ANDROID_KEYSTORE_BASE64 }}
+          CASA_STORE_PASSWORD: ${{ secrets.CASA_ANDROID_STORE_PASSWORD }}
+          CASA_KEY_PASSWORD: ${{ secrets.CASA_ANDROID_KEY_PASSWORD }}
+          CASA_KEY_ALIAS: ${{ secrets.CASA_ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          test -n "$CASA_KEYSTORE" && test -n "$CASA_STORE_PASSWORD" && test -n "$CASA_KEY_PASSWORD" && test -n "$CASA_KEY_ALIAS"
+          umask 077
+          printf '%s' "$CASA_KEYSTORE" | base64 --decode > android/app/casa-release.jks
+          printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=casa-release.jks\n' "$CASA_STORE_PASSWORD" "$CASA_KEY_PASSWORD" "$CASA_KEY_ALIAS" > android/key.properties
+      - name: Build signed 32-bit TV APK
+        run: |
+          set -euo pipefail
+          version=$(python3 scripts/pubspec_version.py | cut -d+ -f1)
+          flutter build apk --release --target-platform android-arm --no-pub --build-name="$version-casa.$GITHUB_RUN_NUMBER" --build-number="$((10000 + GITHUB_RUN_NUMBER))"
+          "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/aapt" dump badging build/app/outputs/flutter-apk/app-release.apk | grep -q "package: name='dev.jeansouza.plezy'"
+          git rev-parse HEAD > build/app/outputs/flutter-apk/build-commit.txt
+          (cd build/app/outputs/flutter-apk && sha256sum app-release.apk > app-release.apk.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plezy-casa-tv-${{ github.run_number }}
+          path: |
+            build/app/outputs/flutter-apk/app-release.apk
+            build/app/outputs/flutter-apk/app-release.apk.sha256
+            build/app/outputs/flutter-apk/build-commit.txt
+          if-no-files-found: error
+          retention-days: 30
+      - name: Remove signing material
+        if: always()
+        run: rm -f android/app/casa-release.jks android/key.properties
