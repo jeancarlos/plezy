@@ -1,9 +1,18 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:plezy/services/detail_theme_playback.dart';
 import 'package:plezy/services/jellyfin_client.dart';
+import 'package:plezy/services/music/music_playback_service.dart';
 
 import '../test_helpers/backend_client_fixtures.dart';
+import '../test_helpers/stub_music_playback_service.dart';
+
+class _MusicStub extends StubMusicPlaybackService {
+  _MusicStub(this.status);
+  @override
+  final MusicPlaybackStatus status;
+}
 
 void main() {
   const id = '0123456789abcdef0123456789abcdef';
@@ -49,5 +58,12 @@ void main() {
     );
     expect(await client.fetchCasaThemeUrl('../other'), isNull);
     expect(called, isFalse);
+  });
+
+  test('music suppresses the detail theme only while playing', () {
+    expect(DetailThemePlayback.musicSuppressesTheme(null), isFalse);
+    expect(DetailThemePlayback.musicSuppressesTheme(_MusicStub(MusicPlaybackStatus.idle)), isFalse);
+    expect(DetailThemePlayback.musicSuppressesTheme(_MusicStub(MusicPlaybackStatus.paused)), isFalse);
+    expect(DetailThemePlayback.musicSuppressesTheme(_MusicStub(MusicPlaybackStatus.playing)), isTrue);
   });
 }

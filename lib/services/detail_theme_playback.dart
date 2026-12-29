@@ -4,9 +4,15 @@ import '../mpv/models.dart';
 import '../mpv/player/player_native.dart';
 import '../utils/app_logger.dart';
 import 'jellyfin_client.dart';
+import 'music/music_playback_service.dart';
 
 /// Serializes the dedicated theme core across overlapping detail routes.
 class DetailThemePlayback {
+  /// A music session suppresses the detail theme only while actually
+  /// playing; a paused or restored-but-not-yet-started track does not.
+  static bool musicSuppressesTheme(MusicPlaybackService? music) =>
+      music != null && music.isPlaying;
+
   static Future<void> _tail = Future.value();
   static DetailThemePlayback? _owner;
   static DetailThemePlayback? _pending;

@@ -1048,7 +1048,7 @@ class _MediaDetailScreenState extends State<MediaDetailScreen>
     _detailThemeTimer = Timer(const Duration(seconds: 1), () {
       if (!mounted || !_detailVisible || PlaybackCoordinator.instance.hasVideoSession) return;
       final music = Provider.of<MusicPlaybackService?>(context, listen: false);
-      if (music != null && music.currentTrack != null) return;
+      if (DetailThemePlayback.musicSuppressesTheme(music)) return;
       final client = getServerBoundMediaClient(context);
       if (client is JellyfinClient && client.dialect == MediaBrowserDialect.jellyfin) {
         unawaited(_detailTheme.start(client, _metadata.id));
