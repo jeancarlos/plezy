@@ -122,6 +122,7 @@ class StubCache:
         self.file_path = file
         self.absent = absent
         self.submitted = []
+        self.marked = []
 
     def file(self, item):
         return self.file_path
@@ -130,7 +131,7 @@ class StubCache:
         return self.absent
 
     def mark_absent(self, item):
-        pass
+        self.marked.append(item)
 
     def submit(self, item, url):
         self.submitted.append((item, url))
@@ -153,18 +154,32 @@ class ThemerrTests(unittest.TestCase):
         entry = {'youtube_theme_url': 'https://www.youtube.com/watch?v=abc123'}
         with patch.object(server.urllib.request, 'urlopen', return_value=FakeResponse(json.dumps(entry))) as fetch:
             item = {'Type': 'Series', 'ProviderIds': {'Tmdb': '1399'}}
-            self.assertEqual(server.themerr_youtube_url(item), 'https://www.youtube.com/watch?v=abc123')
+            self.assertEqual(server.themerr_theme(item), ('https://www.youtube.com/watch?v=abc123', True))
             self.assertEqual(fetch.call_args[0][0].full_url, f'{server.THEMERRDB_BASE}/tv_shows/themoviedb/1399.json')
         for item in ({'Type': 'Movie', 'ProviderIds': {'Tmdb': '1399'}},
                      {'Type': 'Series', 'ProviderIds': {'Imdb': 'tt1'}},
                      {'Type': 'Series', 'ProviderIds': {'Tmdb': 'abc'}},
                      {'Type': 'Series'}):
-            self.assertIsNone(server.themerr_youtube_url(item))
+            self.assertEqual(server.themerr_theme(item), (None, True))
 
     def test_themerr_lookup_rejects_bad_youtube_url(self):
         entry = {'youtube_theme_url': 'https://evil.example/watch'}
         with patch.object(server.urllib.request, 'urlopen', return_value=FakeResponse(json.dumps(entry))):
-            self.assertIsNone(server.themerr_youtube_url({'Type': 'Series', 'ProviderIds': {'Tmdb': '1399'}}))
+            self.assertEqual(server.themerr_theme({'Type': 'Series', 'ProviderIds': {'Tmdb': '1399'}}), (None, True))
+
+    def test_themerr_lookup_error_is_transient(self):
+        with patch.object(server.urllib.request, 'urlopen', side_effect=urllib.error.URLError('down')):
+            self.assertEqual(server.themerr_theme({'Type': 'Series', 'ProviderIds': {'Tmdb': '1399'}}), (None, False))
+
+    def test_cache_ignores_partial_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = server.ThemeCache(directory=tmp)
+            part = Path(tmp) / f'{ITEM}.m4a.part'
+            part.write_bytes(b'partial')
+            self.assertIsNone(cache.file(ITEM))
+            done = Path(tmp) / f'{ITEM}.m4a'
+            done.write_bytes(b'full')
+            self.assertEqual(cache.file(ITEM), done)
 
     def test_fallback_streams_cached_file(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -200,11 +215,12 @@ class ThemerrTests(unittest.TestCase):
         try:
             item = {'Id': ITEM, 'Type': 'Series', 'ProviderIds': {'Tmdb': '1399'}}
             with patch.object(server, 'fetch_item', return_value=item), \
-                 patch.object(server, 'themerr_youtube_url', return_value='https://www.youtube.com/watch?v=abc123'):
+                 patch.object(server, 'themerr_theme', return_value=('https://www.youtube.com/watch?v=abc123', True)):
                 url = f'http://127.0.0.1:{bridge.server_port}/CasaThemes/{ITEM}/available'
                 with urllib.request.urlopen(urllib.request.Request(url, headers={'X-Emby-Token': 'good'})) as response:
                     self.assertEqual(response.status, 204)
                 self.assertEqual(len(stub.submitted), 1)
+                self.assertEqual(stub.marked, [])
         finally:
             bridge.shutdown()
             bridge.server_close()
@@ -223,6 +239,49 @@ class ThemerrTests(unittest.TestCase):
                 with self.assertRaises(urllib.error.HTTPError) as denied:
                     urllib.request.urlopen(urllib.request.Request(url, headers={'X-Emby-Token': 'good'}))
                 self.assertEqual(denied.exception.code, 404)
+        finally:
+            bridge.shutdown()
+            bridge.server_close()
+            thread.join()
+
+    def test_transient_lookup_failure_is_not_marked_absent(self):
+        server.ThemeHandler.index = {}
+        stub = StubCache()
+        server.ThemeHandler.cache = stub
+        bridge = ThreadingHTTPServer(('127.0.0.1', 0), server.ThemeHandler)
+        thread = threading.Thread(target=bridge.serve_forever, daemon=True)
+        thread.start()
+        try:
+            item = {'Id': ITEM, 'Type': 'Series', 'ProviderIds': {'Tmdb': '1399'}}
+            with patch.object(server, 'fetch_item', return_value=item), \
+                 patch.object(server, 'themerr_theme', return_value=(None, False)):
+                url = f'http://127.0.0.1:{bridge.server_port}/CasaThemes/{ITEM}/available'
+                with self.assertRaises(urllib.error.HTTPError) as denied:
+                    urllib.request.urlopen(urllib.request.Request(url, headers={'X-Emby-Token': 'good'}))
+                self.assertEqual(denied.exception.code, 404)
+                self.assertEqual(stub.marked, [])
+        finally:
+            bridge.shutdown()
+            bridge.server_close()
+            thread.join()
+
+    def test_known_absent_is_not_renewed(self):
+        server.ThemeHandler.index = {}
+        stub = StubCache(absent=True)
+        server.ThemeHandler.cache = stub
+        bridge = ThreadingHTTPServer(('127.0.0.1', 0), server.ThemeHandler)
+        thread = threading.Thread(target=bridge.serve_forever, daemon=True)
+        thread.start()
+        try:
+            item = {'Id': ITEM, 'Type': 'Series', 'ProviderIds': {'Tmdb': '1399'}}
+            with patch.object(server, 'fetch_item', return_value=item), \
+                 patch.object(server, 'themerr_theme', return_value=('https://www.youtube.com/watch?v=abc123', True)):
+                url = f'http://127.0.0.1:{bridge.server_port}/CasaThemes/{ITEM}/available'
+                with self.assertRaises(urllib.error.HTTPError) as denied:
+                    urllib.request.urlopen(urllib.request.Request(url, headers={'X-Emby-Token': 'good'}))
+                self.assertEqual(denied.exception.code, 404)
+                self.assertEqual(stub.marked, [])
+                self.assertEqual(stub.submitted, [])
         finally:
             bridge.shutdown()
             bridge.server_close()

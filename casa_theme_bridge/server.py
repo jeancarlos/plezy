@@ -105,21 +105,26 @@ def _valid_youtube_url(url):
     return parts.scheme == 'https' and parts.hostname in YOUTUBE_HOSTS and parts.path != ''
 
 
-def themerr_youtube_url(item):
-    """YouTube URL for the item's TV theme in ThemerrDB, or None."""
+def themerr_theme(item):
+    """(youtube_url, definite) for the item's TV theme in ThemerrDB.
+
+    definite is False when the lookup failed transiently and must be retried.
+    """
     if not isinstance(item, dict) or item.get('Type') != 'Series':
-        return None
+        return None, True
     tmdb = (item.get('ProviderIds') or {}).get('Tmdb')
     if not isinstance(tmdb, str) or not re.fullmatch(r'\d{1,10}', tmdb):
-        return None
+        return None, True
     try:
         request = urllib.request.Request(f'{THEMERRDB_BASE}/tv_shows/themoviedb/{tmdb}.json', headers={'Accept': 'application/json'})
         with urllib.request.urlopen(request, timeout=4) as response:
             entry = json.load(response)
     except (OSError, ValueError, urllib.error.HTTPError):
-        return None
+        return None, False
     url = entry.get('youtube_theme_url') if isinstance(entry, dict) else None
-    return url if _valid_youtube_url(url) else None
+    if url is None or not _valid_youtube_url(url):
+        return None, True
+    return url, True
 
 
 class ThemeCache:
@@ -134,7 +139,7 @@ class ThemeCache:
 
     def file(self, item):
         for entry in self.dir.glob(f'{item}.*'):
-            if entry.is_file() and not entry.is_symlink():
+            if entry.is_file() and not entry.is_symlink() and entry.suffix.lower() in _CONTENT_TYPES:
                 return entry
         return None
 
@@ -241,9 +246,12 @@ class ThemeHandler(BaseHTTPRequestHandler):
             else:
                 self._stream(cached, content_type_for(cached))
             return
-        url = None if cache.known_absent(item_id) else themerr_youtube_url(item)
+        url = None
+        if not cache.known_absent(item_id):
+            url, definite = themerr_theme(item)
+            if url is None and definite:
+                cache.mark_absent(item_id)
         if url is None:
-            cache.mark_absent(item_id)
             self.send_error(404)
             return
         if match.group(2):
