@@ -14,6 +14,7 @@ import 'package:plezy/services/playback_context.dart';
 import 'package:plezy/services/playback_initialization_types.dart';
 import 'package:plezy/services/playback_session.dart';
 import 'package:plezy/mpv/player/platform/player_android.dart';
+import 'package:plezy/mpv/player/player_native.dart';
 import 'package:flutter/gestures.dart' show kLongPressTimeout;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -86,6 +87,31 @@ class _SubtitlePlayer extends FakeSyncPlayer {
   Future<void> selectSubtitleTrack(SubtitleTrack track) async {
     commandLog.add('select:${track.id}');
     if (!reject) selected = track;
+  }
+}
+
+class _MpvSubtitlePlayer extends PlayerNative {
+  final added = <List<String>>[];
+  String? externalUri;
+
+  void publish({bool selected = false}) {
+    handlePropertyChange('track-list', [
+      {'type': 'audio', 'id': 1, 'selected': true},
+      if (externalUri != null)
+        {'type': 'sub', 'id': 9, 'selected': selected, 'external': true, 'external-filename': externalUri},
+    ]);
+  }
+
+  @override
+  Future<void> command(List<String> args) async {
+    added.add(args);
+    externalUri = args[1];
+    publish();
+  }
+
+  @override
+  Future<void> selectSubtitleTrack(SubtitleTrack track) async {
+    publish(selected: track.id == '9');
   }
 }
 
@@ -231,6 +257,22 @@ void main() {
         expect(player.commandLog, isEmpty);
       });
     }
+
+    test('mpv attaches a new external track without reopening the playing source', () async {
+      final mpv = _MpvSubtitlePlayer()..publish();
+      addTearDown(mpv.dispose);
+      target = capture(mpv);
+      release.complete();
+      expect(await apply(), SubtitleDownloadApplyOutcome.applied);
+      expect(mpv.added.single.take(3), [
+        'sub-add',
+        'https://jf.example.com/Videos/episode/a/Subtitles/7/Stream.srt?ApiKey=token',
+        'select',
+      ]);
+      expect(mpv.state.trackListSelection.audio?.id, '1');
+      expect(mpv.state.trackListSelection.subtitle?.id, '9');
+      expect(switches, [7]);
+    });
 
     test('newTrackByIndexNotLanguage', () async {
       release.complete();

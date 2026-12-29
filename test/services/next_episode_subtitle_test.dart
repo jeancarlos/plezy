@@ -53,6 +53,7 @@ void main() {
   late Future<void> Function(MediaItem? target) run;
   late List<Map<String, dynamic>> candidates;
   late List<Object?> posts;
+  late int pendingChecks;
   setUp(() {
     final db = AppDatabase.forTesting(NativeDatabase.memory());
     JellyfinApiCache.initialize(db);
@@ -72,49 +73,52 @@ void main() {
       {'language': 'pt-BR', 'candidateId': 'best', 'score': 93},
     ];
     posts = [];
-    final client = testJellyfinClient(
-      connection: testJellyfinConnection(baseUrl: 'http://127.0.0.1'),
-      handler: (request) async {
-        final path = request.url.path;
-        requests.add(path);
-        if (path == '/Users/user-1/Items/e2') {
-          return jsonResponse({
-            'Id': 'e2',
-            'Type': 'Episode',
-            'SeriesId': 'series',
-            'UserData': {'Played': watched, 'PlayCount': watched ? 1 : 0},
-            'MediaSources': [
-              {
-                'Id': changedSource && requests.contains('/Bazarr/Status/scan') ? 'different' : 's2',
-                'MediaStreams': streams,
-              },
-              if (multiple) {'Id': 'alt', 'MediaStreams': streams},
-            ],
-          });
-        }
-        if (path == '/Bazarr/Search/e2') {
-          expect(request.url.queryParameters, {'language': 'pt-BR', 'mediaSourceId': 's2'});
-          return jsonResponse({'state': 'searching', 'operationId': 'scan'}, status: 202);
-        }
-        if (path == '/Bazarr/Status/scan') {
-          if (switched) active = false;
-          if (appeared) streams.add(stream);
-          return jsonResponse({'state': 'results', 'candidates': candidates});
-        }
-        if (path == '/Bazarr/Download') {
-          posts.add(jsonDecode(request.body));
-          if (lostReply) return jsonResponse({}, status: 502);
-          return jsonResponse({'state': 'pending', 'operationId': 'save'}, status: 202);
-        }
-        if (path == '/Bazarr/Status/save') {
-          streams.add(stream);
-          return jsonResponse({'state': 'ready', 'mediaSourceId': 's2', 'streamIndex': 4});
-        }
-        throw StateError(path);
-      },
-    );
-    addTearDown(client.close);
+    pendingChecks = 0;
     run = (target) async {
+      // Reconnect between attempts, including after losing a POST response.
+      final client = testJellyfinClient(
+        connection: testJellyfinConnection(baseUrl: 'http://127.0.0.1'),
+        handler: (request) async {
+          final path = request.url.path;
+          requests.add(path);
+          if (path == '/Users/user-1/Items/e2') {
+            return jsonResponse({
+              'Id': 'e2',
+              'Type': 'Episode',
+              'SeriesId': 'series',
+              'UserData': {'Played': watched, 'PlayCount': watched ? 1 : 0},
+              'MediaSources': [
+                {
+                  'Id': changedSource && requests.contains('/Bazarr/Status/scan') ? 'different' : 's2',
+                  'MediaStreams': streams,
+                },
+                if (multiple) {'Id': 'alt', 'MediaStreams': streams},
+              ],
+            });
+          }
+          if (path == '/Bazarr/Search/e2') {
+            expect(request.url.queryParameters, {'language': 'pt-BR', 'mediaSourceId': 's2'});
+            return jsonResponse({'state': 'searching', 'operationId': 'scan'}, status: 202);
+          }
+          if (path == '/Bazarr/Status/scan') {
+            if (pendingChecks-- > 0) return jsonResponse({'state': 'searching', 'operationId': 'scan'});
+            if (switched) active = false;
+            if (appeared) streams.add(stream);
+            return jsonResponse({'state': 'results', 'candidates': candidates});
+          }
+          if (path == '/Bazarr/Download') {
+            posts.add(jsonDecode(request.body));
+            if (lostReply) return jsonResponse({}, status: 502);
+            return jsonResponse({'state': 'pending', 'operationId': 'save'}, status: 202);
+          }
+          if (path == '/Bazarr/Status/save') {
+            streams.add(stream);
+            return jsonResponse({'state': 'ready', 'mediaSourceId': 's2', 'streamIndex': 4});
+          }
+          throw StateError(path);
+        },
+      );
+      addTearDown(client.close);
       await queued.prepare(
         client: client,
         current: current,
@@ -162,6 +166,12 @@ void main() {
     await run(next);
     expect(requests, contains('/Bazarr/Status/scan'));
     expect(posts, isEmpty);
+  });
+  test('a slow search still submits exactly once after 35 checks', () async {
+    pendingChecks = 34;
+    await run(next);
+    expect(requests.where((path) => path == '/Bazarr/Status/scan'), hasLength(35));
+    expect(posts, hasLength(1));
   });
   test('ambiguous POST is not retried even on a new track event', () async {
     lostReply = true;

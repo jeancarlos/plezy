@@ -3,6 +3,7 @@ import 'dart:async';
 import '../../media/media_backend.dart';
 import '../../mpv/mpv.dart';
 import '../../mpv/player/platform/player_android.dart';
+import '../../mpv/player/player_native.dart';
 import '../../services/jellyfin_client.dart';
 import '../../services/playback_session.dart';
 import '../../services/track_selection_service.dart';
@@ -130,10 +131,17 @@ class JellyfinSubtitlePlayback {
             .where((track) => track.isExternal && !track.isContainer && track.uri == uri)
             .singleOrNull;
         if (exact() == null) {
-          if (engine is! PlayerAndroid || engine.state.tracks.subtitle.any((row) => row.uri == uri)) {
+          if (engine.state.tracks.subtitle.any((row) => row.uri == uri)) {
             return SubtitleDownloadApplyOutcome.unavailable;
           }
-          await engine.attachExternalSubtitle(sidecar!.track);
+          final track = sidecar!.track;
+          if (engine is PlayerAndroid) {
+            await engine.attachExternalSubtitle(track);
+          } else if (engine is PlayerNative && !engine.audioOnly) {
+            await engine.command(['sub-add', uri, 'select', track.title ?? 'External', track.language ?? 'und']);
+          } else {
+            return SubtitleDownloadApplyOutcome.unavailable;
+          }
           if (!owns()) return SubtitleDownloadApplyOutcome.superseded;
           await _waitFor(engine.streams.tracks, () => !owns() || exact() != null);
           if (!owns()) return SubtitleDownloadApplyOutcome.superseded;

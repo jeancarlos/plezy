@@ -39,8 +39,8 @@ NextSubtitlePreference? subtitlePreferenceForNext(MediaSubtitleTrack track) {
 /// Scoped to a player. Only the adjacent episode can be a download target.
 /// The server owns the write, including when the response to POST is lost.
 class NextEpisodeSubtitle {
-  final _submitted = <(JellyfinClient, String, NextSubtitlePreference)>{};
-  final _busy = <(JellyfinClient, String, NextSubtitlePreference)>{};
+  final _submitted = <(String, String, String, NextSubtitlePreference)>{};
+  final _busy = <(String, String, String, NextSubtitlePreference)>{};
 
   Future<void> prepare({
     required JellyfinClient client,
@@ -67,7 +67,7 @@ class NextEpisodeSubtitle {
         (current.libraryId != null && next.libraryId != null && current.libraryId != next.libraryId)) {
       return;
     }
-    final key = (client, next.id, preference);
+    final key = (client.serverId, client.connection.userId, next.id, preference);
     bool active() => !client.isOfflineMode && !client.bazarrRouteMissing && stillCurrent();
     if (!active() || _submitted.contains(key) || !_busy.add(key)) return;
 
@@ -110,7 +110,9 @@ class NextEpisodeSubtitle {
     }
 
     Future<JellyfinSubtitleOperation> settle(JellyfinSubtitleOperation op) async {
-      for (var i = 0; i < 30 && active() && op.operationId != null; i++) {
+      // Provider searches can exceed a minute. Bound each phase to 90
+      // sequential checks (three minutes at the normal interval).
+      for (var i = 0; i < 90 && active() && op.operationId != null; i++) {
         await Future<void>.delayed(pollInterval);
         if (!active()) break;
         op = await client.getBazarrStatus(op.operationId!);
