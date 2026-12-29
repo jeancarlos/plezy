@@ -359,12 +359,12 @@ extension _VideoPlayerLiveTvMethods on VideoPlayerScreenState {
     void Function()? onOpenStarted,
   }) async {
     if (_shuttingDown || !_launchCurrent) return false;
-    _live.streamGeneration++;
+    final streamGeneration = ++_live.streamGeneration;
     final media = Media(streamUrl, headers: const {'Accept-Language': 'en'});
     final playNow = play ?? automotivePlaybackAllowedNow();
     if (targetEpoch == null || player is! PlayerNative) {
       if (applyOptions) await _setLiveStreamOptions(player);
-      if (_shuttingDown || !_launchCurrent) return false;
+      if (_shuttingDown || !_launchCurrent || _live.streamGeneration != streamGeneration) return false;
       onOpenStarted?.call();
       await player.open(media, play: playNow, isLive: true);
       return true;
@@ -375,7 +375,10 @@ extension _VideoPlayerLiveTvMethods on VideoPlayerScreenState {
     final int? sourceId;
     try {
       if (applyOptions) await _setLiveStreamOptions(player);
-      if (_shuttingDown || !_launchCurrent) return false;
+      if (_shuttingDown || !_launchCurrent || _live.streamGeneration != streamGeneration) {
+        _live.failClockOpen(clockGeneration);
+        return false;
+      }
       onOpenStarted?.call();
       sourceId = await player.open(media, play: playNow, isLive: true, startLivePlaylistFromBeginning: timeShifted);
     } catch (_) {
@@ -696,7 +699,12 @@ extension _VideoPlayerLiveTvMethods on VideoPlayerScreenState {
       final openClock = Stopwatch()..start();
       final bool opened;
       if (session is ProxyLiveSession) {
-        final result = await openProxyLiveWithFallback(session: session, isCurrent: isCurrentChannelSwitch, open: open);
+        final result = await openProxyLiveWithFallback(
+          session: session,
+          isCurrent: isCurrentChannelSwitch,
+          open: open,
+          cancelOpen: () => _live.streamGeneration++,
+        );
         session = result.session;
         opened = result.opened;
       } else {

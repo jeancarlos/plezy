@@ -68,6 +68,30 @@ void main() {
     expect(calls, 2);
     stuck.complete(true);
   });
+  test('a timed out open cannot later replace the fallback', () async {
+    final options = Completer<void>();
+    var generation = 0;
+    var active = '';
+    final replacement = ProxyLiveSession(Uri.parse('https://proxy.example/fallback.m3u8'), () async => null);
+    final direct = ProxyLiveSession(Uri.parse('https://proxy.example/live.m3u8'), () async => replacement);
+    final result = await openProxyLiveWithFallback(
+      session: direct,
+      isCurrent: () => true,
+      openTimeout: const Duration(milliseconds: 10),
+      cancelOpen: () => generation++,
+      open: (url) async {
+        final mine = ++generation;
+        if (url.contains('live.m3u8')) await options.future;
+        if (mine != generation) return false;
+        active = url;
+        return true;
+      },
+    );
+    expect(result.opened, isTrue);
+    options.complete();
+    await Future<void>.delayed(Duration.zero);
+    expect(active, 'https://proxy.example/fallback.m3u8');
+  });
   test('ExoPlayer override applies only to resolved Android live proxy', () {
     expect(selectProxyLiveExoPlayer(preferred: false, android: true, live: true, proxyAvailable: true), isTrue);
     expect(selectProxyLiveExoPlayer(preferred: false, android: true, live: false, proxyAvailable: true), isFalse);

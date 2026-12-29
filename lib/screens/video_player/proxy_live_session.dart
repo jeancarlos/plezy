@@ -63,12 +63,19 @@ Future<({LiveTvPlaybackSession session, bool opened})> openProxyLiveWithFallback
   required LiveTvPlaybackSession session,
   required bool Function() isCurrent,
   required Future<bool> Function(String url) open,
+  void Function()? cancelOpen,
   Duration openTimeout = proxyFirstFrameTimeout,
 }) async {
   final url = await session.streamUrlAt();
   if (url == null || !isCurrent()) return (session: session, opened: false);
   try {
-    final opened = await open(url).timeout(openTimeout);
+    final opened = await open(url).timeout(
+      openTimeout,
+      onTimeout: () {
+        if (isCurrent()) cancelOpen?.call();
+        throw TimeoutException('Live proxy open timed out');
+      },
+    );
     if (opened || session is! ProxyLiveSession || !isCurrent()) return (session: session, opened: opened);
   } catch (_) {
     if (session is! ProxyLiveSession || !isCurrent()) rethrow;

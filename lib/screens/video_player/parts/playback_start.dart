@@ -114,7 +114,12 @@ extension _VideoPlayerPlaybackStartMethods on VideoPlayerScreenState {
         final openClock = Stopwatch()..start();
         final bool opened;
         if (session is ProxyLiveSession) {
-          final result = await openProxyLiveWithFallback(session: session, isCurrent: isCurrentStart, open: open);
+          final result = await openProxyLiveWithFallback(
+            session: session,
+            isCurrent: isCurrentStart,
+            open: open,
+            cancelOpen: () => _live.streamGeneration++,
+          );
           opened = result.opened;
           activeSession = result.session;
           if (!identical(activeSession, session)) _live.adoptSession(activeSession);
