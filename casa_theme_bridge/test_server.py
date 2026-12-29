@@ -1,7 +1,9 @@
 import json
 import sqlite3
+import sys
 import tempfile
 import threading
+import types
 import unittest
 import urllib.error
 import urllib.request
@@ -141,6 +143,44 @@ class StubCache:
 
 
 class ThemerrTests(unittest.TestCase):
+    def test_unavailable_video_is_temporarily_skipped(self):
+        class DownloadError(Exception):
+            pass
+
+        class FakeYoutubeDL:
+            error = 'ERROR: [youtube] id: Video unavailable. This video is not available'
+
+            def __init__(self, options):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                pass
+
+            def download(self, urls):
+                raise DownloadError(self.error)
+
+        modules = {'yt_dlp': types.ModuleType('yt_dlp'), 'yt_dlp.utils': types.ModuleType('yt_dlp.utils')}
+        modules['yt_dlp'].YoutubeDL = FakeYoutubeDL
+        modules['yt_dlp.utils'].DownloadError = DownloadError
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(sys.modules, modules):
+            cache = server.ThemeCache(tmp)
+            try:
+                self.assertIsNone(cache.submit(ITEM, 'https://youtu.be/example').result(timeout=2))
+                self.assertTrue(cache.known_absent(ITEM))
+                with patch.object(server, 'themerr_theme') as lookup:
+                    self.assertEqual(server.warm_cache(cache, [(ITEM, {'Type': 'Series'})]), 0)
+                    lookup.assert_not_called()
+                FakeYoutubeDL.error = 'temporary network error'
+                other = 'f' * 32
+                with self.assertRaises(DownloadError):
+                    cache.submit(other, 'https://youtu.be/example').result(timeout=2)
+                self.assertFalse(cache.known_absent(other))
+            finally:
+                cache.executor.shutdown(wait=True)
+
     def test_main_serves_without_waiting_for_warm_cache(self):
         started = threading.Event()
         release = threading.Event()
