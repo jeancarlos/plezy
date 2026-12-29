@@ -1,0 +1,24 @@
+services:
+  themes:
+    build: .
+    image: plezy-casa-themes:local
+    container_name: plezy-casa-themes
+    command: ["python", "-B", "/app/server.py"]
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    mem_limit: 256m
+    network_mode: host
+    environment:
+      LISTEN_HOST: 172.27.251.1
+      JELLYFIN_URL: https://jellyfin.jeansouza.dev
+      CACHE_DIR: /cache
+      XDG_CACHE_HOME: /cache/xdg
+      TMPDIR: /cache/tmp
+    volumes:
+      - ./server.py:/app/server.py:ro
+      - ./cache:/cache
+      - /home/jean/plex/config/Library/Application Support/Plex Media Server:/plex:ro
+      - /home/jean/jellyfin/config:/jellyfin:ro
